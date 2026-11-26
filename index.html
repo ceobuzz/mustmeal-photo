@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MUSTMEAL Photo</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#6D162E">
+<style>
+@font-face{font-family:'AnekG';src:url(fonts/AnekGurmukhi-ExtraBold.ttf)}
+@font-face{font-family:'AnekL';src:url(fonts/AnekLatin-ExtraBold.ttf);font-weight:800}
+@font-face{font-family:'AnekL';src:url(fonts/AnekLatin-SemiBold.ttf);font-weight:600}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:#450C1C;color:#FBF5E6;font-family:'AnekL','AnekG',system-ui,sans-serif}
+.screen{display:none;position:fixed;inset:0;flex-direction:column}
+.screen.on{display:flex}
+header{padding:18px 20px 10px;display:flex;align-items:center;justify-content:space-between}
+header img{height:44px}
+header small{opacity:.8}
+#grid{flex:1;overflow:auto;padding:10px 16px 24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;align-content:start}
+.tile{background:#6D162E;border:0;border-radius:14px;padding:8px;color:#FBF5E6;font-size:15px;text-align:center}
+.tile img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px}
+.tile b{display:block;font-family:'AnekG';font-size:19px;color:#E2A81C}
+.tile:active{background:#E2A81C;color:#450C1C}
+#cam{background:#000}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#video.mirror{transform:scaleX(-1)}
+#guide{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#camhint{position:absolute;top:16px;left:0;right:0;text-align:center;font-size:17px;text-shadow:0 1px 4px #000}
+.bar{position:absolute;left:0;right:0;bottom:0;padding:18px 16px 28px;display:flex;justify-content:space-around;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.6))}
+.btn{background:#6D162E;color:#FBF5E6;border:2px solid #E2A81C;border-radius:40px;padding:14px 20px;font-size:17px}
+.btn:active{background:#E2A81C;color:#450C1C}
+#shoot{width:84px;height:84px;border-radius:50%;background:#E2A81C;border:6px solid #FBF5E6}
+#shoot:active{background:#FBF5E6}
+label.btn input{display:none}
+#busy{align-items:center;justify-content:center;gap:18px;font-size:20px}
+.spin{width:56px;height:56px;border:6px solid #6D162E;border-top-color:#E2A81C;border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+#done{align-items:center;padding:16px;gap:14px;align-content:start}
+#result{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:10px}
+#done .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#name{flex:1;min-width:0;font:600 18px 'AnekL','AnekG',sans-serif;padding:12px 14px;border-radius:12px;border:2px solid #E2A81C;background:#FBF5E6;color:#450C1C}
+#done .row.nm{width:100%;max-width:560px;flex-wrap:nowrap}
+.hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
+.hero .pa{font-family:'AnekG';font-size:26px;color:#E2A81C;font-weight:800}
+.hero p{font-size:18px}
+.big{background:#E2A81C;color:#450C1C;border:0;border-radius:60px;padding:26px 48px;font:800 26px 'AnekL',sans-serif;margin-top:10px}
+.big:active{background:#FBF5E6}
+.hero ul{list-style:none;padding:0;margin-top:14px;font-size:15px;opacity:.9;line-height:1.7}
+#done{padding:14px;gap:10px}
+#done .top{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:16px}
+.btn.sm{padding:8px 14px;font-size:15px}
+.btn.hot{background:#E2A81C;color:#450C1C;font-weight:800}
+#results{flex:1 1 0;min-height:0;overflow-y:auto;width:100%;display:flex;flex-wrap:wrap;gap:10px;align-content:flex-start}
+.res{display:block;flex:none;width:calc(50% - 5px);aspect-ratio:2/3;border:0;padding:0;background:#6D162E;border-radius:10px;overflow:hidden}
+.res img{width:100%;height:100%;display:block;object-fit:cover}
+.row.act{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;width:100%}
+#view{background:#450C1C;padding:12px;gap:10px;align-items:center}
+#view .btn{padding:12px 16px}
+#big{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:8px}
+#msg{position:fixed;left:16px;right:16px;bottom:130px;background:#FBF5E6;color:#450C1C;padding:14px;border-radius:12px;font-size:17px;text-align:center;display:none;z-index:9}
+#msg.on{display:block}
+</style></head>
+<body>
+<section id="home" class="screen">
+  <header><img src="logo.svg" alt="MUSTMEAL"><small>Photos today: <b id="count">0</b></small></header>
+  <div class="hero">
+    <p class="pa">ਇੱਕ ਫੋਟੋ — <span id="tcount">12</span> ਹੀਰੋ ਤਸਵੀਰਾਂ</p>
+    <p>One photo → every hero picture</p>
+    <button id="start" class="big">Take photo</button>
+    <label class="btn">Choose from gallery<input id="gallery2" type="file" accept="image/*"></label>
+    <ul><li>Plain burgundy backdrop behind the person</li><li>One adult, face straight to camera</li><li>Ask permission first</li></ul>
+  </div>
+</section>
+<section id="cam" class="screen">
+  <video id="video" playsinline muted></video>
+  <svg id="guide" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
+    <g fill="none" stroke="#E2A81C" stroke-width="0.6" stroke-dasharray="2 1.2">
+      <path d="M50 15 C36 15 32 24 32 32 L32 34 C30 36 31 44 33 46 C35 58 42 64 50 64 C58 64 65 58 67 46 C69 44 70 36 68 34 L68 32 C68 24 64 15 50 15 Z"/>
+      <path d="M38 63 C38 68 30 70 18 74 C10 77 6 84 5 100 M62 63 C62 68 70 70 82 74 C90 77 94 84 95 100"/>
+    </g>
+  </svg>
+  <div id="camhint">Face inside the outline · look at the camera</div>
+  <div class="bar">
+    <button id="back" class="btn">Back</button>
+    <button id="shoot" aria-label="Take photo"></button>
+    <label class="btn">Gallery<input id="gallery" type="file" accept="image/*"></label>
+    <button id="flip" class="btn">Flip</button>
+  </div>
+</section>
+
+<section id="busy" class="screen"><div class="spin"></div><div id="busytext">Loading…</div></section>
+
+<section id="done" class="screen">
+  <div class="top"><span id="progress"></span><button id="newp" class="btn sm">New person</button></div>
+  <div class="row nm"><input id="name" placeholder="Name, village (optional)" maxlength="40" autocomplete="off"><button id="addname" class="btn">Add</button></div>
+  <div id="results"></div>
+  <div class="row act"><button id="sendall" class="btn hot">Send all (WhatsApp / Gmail)</button><button id="saveall" class="btn">Save all</button><button id="again" class="btn">Retake</button></div>
+</section>
+
+<section id="view" class="screen">
+  <img id="big" alt="">
+  <div class="row act"><button id="vprev" class="btn">‹</button><button id="vshare" class="btn hot">Print / Share</button><button id="vnext" class="btn">›</button></div>
+  <div class="row act"><button id="vsave" class="btn">Save</button><button id="vback" class="btn">Back to all</button></div>
+</section>
+<div id="msg"></div>
+
+<script src="lib/face_detection/face_detection.js"></script>
+<script src="lib/selfie_segmentation/selfie_segmentation.js"></script>
+<script src="app.js"></script>
+</body></html>
