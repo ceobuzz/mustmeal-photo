@@ -3,10 +3,22 @@
 const $ = s => document.querySelector(s);
 const OUT_W = 1200, OUT_H = 1800;            // 2:3 = 4x6 inch print at 300 dpi
 const TOP_ZONE = 0.22 * OUT_H, BAND_H = Math.round(0.12 * OUT_H);
+const OFFLINE_FILES = 58;
 const BURG = '#6D162E', MUST = '#E2A81C', CREAM = '#FBF5E6', DEEP = '#450C1C', HELPLINE = '1800 103 3211';
-let TEMPLATES = [], current = null, stream = null, facing = 'user', fd = null, fd2 = null, ss = null, logoImg = null, lastBlob = null;
+let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, ss = null, logoImg = null, lastBlob = null;
 
-function show(id) { document.querySelectorAll('.screen').forEach(e => e.classList.toggle('on', e.id === id)); }
+let SCREEN = 'busy';
+function show(id) {
+  SCREEN = id; document.querySelectorAll('.screen').forEach(e => e.classList.toggle('on', e.id === id));
+  if (id !== 'home' && id !== 'busy' && !(history.state && history.state.mm)) history.pushState({ mm: 1 }, '');
+}
+// phone Back button / gesture: picture -> all pictures -> home; camera -> home (never closes the app by mistake)
+addEventListener('popstate', () => {
+  if (SCREEN === 'view') show('done');
+  else if (SCREEN === 'cam') { stopCamera(); show('home'); }
+  else if (SCREEN === 'done') show('home');
+  else if (SCREEN === 'busy') history.pushState({ mm: 1 }, '');
+});
 function loadImg(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
 
 // ---------- models ----------
@@ -48,9 +60,10 @@ async function detect(src) {
 // person mask, computed on a zoomed square around the head (sharp edges on pagdi / dupatta)
 async function headMask(src, f) {
   // tight zoom on the head (pagdi top to beard) so the model sees it large: much sharper edges
-  const W = src.width, H = src.height, side = 3.0 * Math.max(f.w, f.h);
-  const x = f.cx - side / 2, y = f.cy - 0.58 * side;
-  const v = squareView(src, x, y, side, 512);
+  // wide enough for the tallest pagdi and the full dupatta width, so nothing is ever sliced off flat
+  const W = src.width, H = src.height, side = 3.9 * Math.max(f.w, f.h);
+  const x = f.cx - side / 2, y = f.cy - 0.68 * side;
+  const v = squareView(src, x, y, side, 640);
   const p = once(ss); await ss.send({ image: v }); const sm = (await p).segmentationMask;
   const mk = document.createElement('canvas'); mk.width = W; mk.height = H;
   mk.getContext('2d').drawImage(sm, x, y, side, side);
@@ -195,7 +208,7 @@ function openBelowBrow(mx, w, h, y0, r) {
 function cutHead(src, mask, f) {
   const W = src.width, H = src.height;
   const L = Math.max(0, f.cx - 1.9 * f.w), R = Math.min(W, f.cx + 1.9 * f.w);
-  const T = Math.max(0, f.cy - f.h / 2 - 1.9 * f.h), B = Math.min(H, f.cy + f.h / 2 + 0.45 * f.h);
+  const T = Math.max(0, f.cy - f.h / 2 - 2.1 * f.h), B = Math.min(H, f.cy + f.h / 2 + 0.45 * f.h);
   const w = Math.round(R - L), h = Math.round(B - T);
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
   // hard-threshold the soft mask (removes see-through background), then soften only the edge
@@ -208,7 +221,12 @@ function cutHead(src, mask, f) {
   const sh = document.createElement('canvas'); sh.width = w; sh.height = h; const sx = sh.getContext('2d'); sx.fillStyle = '#fff';
   const fcx = f.cx - L, fcy = f.cy - T, cut = fcy + 0.2 * f.h;  // below the cut line: only jaw/beard and neck, no shoulders
   sx.save(); sx.beginPath(); sx.rect(0, 0, w, cut); sx.clip();
-  sx.beginPath(); sx.ellipse(fcx, fcy - 0.55 * f.h, 1.7 * f.w, 1.75 * f.h, 0, 0, Math.PI * 2); sx.fill(); sx.restore();
+  // above the eyes: wide oval (whole pagdi / dupatta top). Eyes to chin: narrower oval (face, beard, dupatta at the cheeks)
+  // so a raised hand, arm or shoulder beside the face is left out
+  const eye = fcy - 0.1 * f.h;
+  sx.save(); sx.beginPath(); sx.rect(0, 0, w, eye); sx.clip();
+  sx.beginPath(); sx.ellipse(fcx, fcy - 0.6 * f.h, 1.7 * f.w, 1.95 * f.h, 0, 0, Math.PI * 2); sx.fill(); sx.restore();
+  sx.beginPath(); sx.ellipse(fcx, fcy - 0.6 * f.h, 1.28 * f.w, 1.95 * f.h, 0, 0, Math.PI * 2); sx.fill(); sx.restore();
   sx.beginPath(); sx.moveTo(fcx - 0.62 * f.w, cut - 1); sx.lineTo(fcx + 0.62 * f.w, cut - 1);
   sx.lineTo(fcx + 0.38 * f.w, fcy + 0.75 * f.h); sx.lineTo(fcx + 0.3 * f.w, h); sx.lineTo(fcx - 0.3 * f.w, h);
   sx.lineTo(fcx - 0.38 * f.w, fcy + 0.75 * f.h); sx.closePath(); sx.fill();
@@ -217,6 +235,7 @@ function cutHead(src, mask, f) {
   keepFaceBlob(mx, w, h, fcx, fcy);   // drop loose background bits that are not joined to the face
   erodeAlpha(mx, w, h, Math.max(2, Math.round(w / 220)));   // pull the edge in a little so no background halo shows
   trimBackdrop(mx, src, L, T, w, h, f);   // remove leftover backdrop slivers at the edge (never in the pagdi zone)
+  sideClean(mx, src, L, T, w, h, f);   // beside the lower face keep only the head-cloth colour and hair (drops shirt shoulders / hands)
   beardOnlyBelowChin(mx, src, L, T, w, h, f);   // below the chin keep only beard hair; the poster's own neck shows (no collar, no photo neck)
   openBelowBrow(mx, w, h, f.cy - T - 0.25 * f.h, Math.max(4, Math.round(0.05 * f.w)));   // removes thin slivers beside the face; pagdi zone untouched
   x.filter = 'blur(' + Math.max(1, w / 400) + 'px)'; x.drawImage(m, 0, 0); x.filter = 'none';
@@ -228,6 +247,32 @@ function cutHead(src, mask, f) {
   g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)');
   x.globalCompositeOperation = 'destination-out'; x.fillStyle = g; x.fillRect(0, chin, w, h - chin);
   return { canvas: c, ax: f.cx - L, ay: chin, fw: f.w, face: { x: f.cx - L, y: f.cy - T, w: f.w, h: f.h } };
+}
+// Beside the lower face (eye line to chin, outside the cheeks) a shirt shoulder or a hand can join the head.
+// Keep a pixel there only if it matches the person's own head cloth (pagdi / dupatta, sampled above the forehead)
+// or is dark hair / beard. The pagdi zone above the eyes is never touched.
+function sideClean(mx, src, L, T, w, h, f) {
+  const fcx = f.cx - L, fcy = f.cy - T;
+  const sc = src.getContext ? src : toCanvas(src);
+  const sd = sc.getContext('2d', { willReadFrequently: true }).getImageData(L, T, w, h).data;
+  const id = mx.getImageData(0, 0, w, h), d = id.data;
+  const rs = [], gs = [], bs = [];
+  const y0 = Math.max(0, Math.round(fcy - 1.15 * f.h)), y1 = Math.max(1, Math.round(fcy - 0.62 * f.h));
+  for (let y = y0; y < y1; y += 2) for (let x = Math.max(0, Math.round(fcx - 0.6 * f.w)); x < Math.min(w, fcx + 0.6 * f.w); x += 2) {
+    const i = (y * w + x) * 4; if (d[i + 3] > 200) { rs.push(sd[i]); gs.push(sd[i + 1]); bs.push(sd[i + 2]); }
+  }
+  if (rs.length < 30) return;
+  const med = a => a.sort((p, q) => p - q)[a.length >> 1], cr = med(rs), cg = med(gs), cb = med(bs);
+  const ya = Math.round(fcy - 0.1 * f.h), yb = Math.min(h, Math.round(fcy + 0.2 * f.h));
+  for (let y = Math.max(0, ya); y < yb; y++) for (let x = 0; x < w; x++) {
+    if (Math.abs(x - fcx) < 0.74 * f.w) continue;
+    const i = (y * w + x) * 4; if (!d[i + 3]) continue;
+    const r = sd[i], g = sd[i + 1], b = sd[i + 2], lum = 0.3 * r + 0.59 * g + 0.11 * b;
+    const dist = Math.hypot(r - cr, g - cg, b - cb);
+    if (dist > 70 && lum > 75) d[i + 3] = 0;
+  }
+  mx.putImageData(id, 0, 0);
+  keepFaceBlob(mx, w, h, fcx, fcy);
 }
 function topOpaqueRow(c) {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -399,21 +444,26 @@ async function startCamera() {
 function stopCamera() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
 const toBlob = c => new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92));
 // make every template, showing each one as soon as it is ready
+let RUN = 0, BUSY = false;
+function lockButtons(on) { for (const id of ['#addname', '#sendall', '#saveall', '#again', '#newp']) $(id).disabled = on; }
 async function renderAll(name) {
+  const run = ++RUN; lockButtons(true);
   RESULTS.forEach(r => URL.revokeObjectURL(r.url)); RESULTS = [];
   const g = $('#results'); g.innerHTML = '';
   for (let i = 0; i < TEMPLATES.length; i++) {
     $('#progress').textContent = `Making ${i + 1} of ${TEMPLATES.length}…`;
     const t = TEMPLATES[i], blob = await toBlob(finish(placeHead(t, HEAD), t, name));
+    if (run !== RUN) return;   // a newer run (name added / new person) took over
     const r = { blob, url: URL.createObjectURL(blob), id: t.id }; RESULTS.push(r);
     const b = document.createElement('button'); b.className = 'res'; b.innerHTML = `<img src="${r.url}" alt="">`;
     b.onclick = () => openView(i); g.appendChild(b);
     if (i === 0) show('done');
     await new Promise(ok => setTimeout(ok, 0));   // let the screen update between pictures
   }
-  $('#progress').textContent = `${RESULTS.length} photos ready`;
+  $('#progress').textContent = `${RESULTS.length} photos ready`; lockButtons(false); SENT = 0; updateSend();
 }
 async function process(img) {
+  if (BUSY) return; BUSY = true;
   stopCamera(); show('busy'); $('#busytext').textContent = 'Finding the face…';
   try {
     HEAD = await prepareHead(img); $('#name').value = '';
@@ -422,8 +472,8 @@ async function process(img) {
     $('#count').textContent = n;
   } catch (e) {
     alertBox(e.message === 'noface' ? 'Face not found. Face the camera, keep the face inside the outline, and try again.' : 'Something went wrong. Try again.');
-    startCamera();
-  }
+    lockButtons(false); startCamera();
+  } finally { BUSY = false; }
 }
 function alertBox(msg) { const a = $('#msg'); a.textContent = msg; a.classList.add('on'); setTimeout(() => a.classList.remove('on'), 4000); }
 const fileOf = (r, k) => new File([r.blob], `MUSTMEAL_${r.id}_${Date.now()}_${k}.jpg`, { type: 'image/jpeg' });
@@ -441,18 +491,38 @@ $('#shoot').onclick = () => {
   c.getContext('2d').drawImage(v, 0, 0); process(c);
 };
 $('#start').onclick = () => startCamera();
-$('#flip').onclick = () => { stopCamera(); facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
+$('#flip').onclick = () => { stopCamera(); facing = facing === 'user' ? 'environment' : 'user'; try { localStorage.setItem('mm_facing', facing); } catch (e) {} startCamera(); };
 const onGallery = async e => { const f = e.target.files[0]; if (!f) return; const img = await loadImg(URL.createObjectURL(f)); e.target.value = ''; process(img); };
 $('#gallery').onchange = onGallery; $('#gallery2').onchange = onGallery;
 $('#back').onclick = () => { stopCamera(); show('home'); };
 $('#addname').onclick = () => { $('#name').blur(); renderAll($('#name').value.trim()); };
 $('#name').onkeydown = e => { if (e.key === 'Enter') $('#addname').onclick(); };
-$('#sendall').onclick = async () => { if (!(await shareFiles(RESULTS.map(fileOf)))) RESULTS.forEach(download); };
-$('#saveall').onclick = () => RESULTS.forEach(download);
-$('#again').onclick = () => startCamera();
-$('#newp').onclick = () => { RESULTS.forEach(r => URL.revokeObjectURL(r.url)); RESULTS = []; HEAD = null; show('home'); };
+let SENT = 0, PART = 0;
+function updateSend() {
+  $('#sendall').textContent = PART && SENT < RESULTS.length ? `Send next ${RESULTS.length - SENT} (part 2)` : 'Send all (WhatsApp / Gmail)';
+}
+async function tryShare(files) {
+  if (!(navigator.canShare && navigator.canShare({ files }))) return 'no';
+  try { await navigator.share({ files, title: 'MUSTMEAL' }); return 'ok'; }
+  catch (e) { return e.name === 'AbortError' ? 'cancel' : 'no'; }
+}
+$('#sendall').onclick = async () => {
+  if (!RESULTS.length) return;
+  const all = RESULTS.map(fileOf);
+  if (PART && SENT < all.length) { const r = await tryShare(all.slice(SENT)); if (r === 'ok') { SENT = all.length; PART = 0; } updateSend(); return; }
+  const r = await tryShare(all);
+  if (r === 'ok' || r === 'cancel') return;
+  const half = Math.ceil(all.length / 2), r2 = await tryShare(all.slice(0, half));
+  if (r2 === 'ok') { SENT = half; PART = 1; updateSend(); alertBox('Sent the first ' + half + '. Tap the button again to send the rest.'); }
+  else if (r2 === 'no') { saveAll(); alertBox('Sharing not available on this phone — pictures saved to the phone instead.'); }
+};
+// phones block many downloads at once, so save one after another
+async function saveAll() { for (let i = 0; i < RESULTS.length; i++) { download(RESULTS[i], i); await new Promise(ok => setTimeout(ok, 350)); } }
+$('#saveall').onclick = saveAll;
+$('#again').onclick = () => { RUN++; startCamera(); };
+$('#newp').onclick = () => { RUN++; lockButtons(false); RESULTS.forEach(r => URL.revokeObjectURL(r.url)); RESULTS = []; HEAD = null; show('home'); };
 $('#vback').onclick = () => show('done');
-$('#vshare').onclick = async () => { const r = RESULTS[viewIdx]; if (!(await shareFiles([fileOf(r, 0)]))) download(r, 0); };
+$('#vshare').onclick = async () => { const r = RESULTS[viewIdx]; if ((await tryShare([fileOf(r, 0)])) === 'no') download(r, 0); };
 $('#vsave').onclick = () => download(RESULTS[viewIdx], 0);
 $('#vprev').onclick = () => openView((viewIdx + RESULTS.length - 1) % RESULTS.length);
 $('#vnext').onclick = () => openView((viewIdx + 1) % RESULTS.length);
@@ -461,10 +531,27 @@ $('#vnext').onclick = () => openView((viewIdx + 1) % RESULTS.length);
   show('busy'); $('#busytext').textContent = 'Loading…';
   try { logoImg = await loadImg('logo.svg'); } catch (e) {}
   await Promise.all([document.fonts.load('150px AnekG', 'ਦੁੱਧ'), document.fonts.load('800 50px AnekL'), document.fonts.load('600 30px AnekL')]).catch(() => {});
-  await initModels(); await buildTemplates();
+  try { await initModels(); await buildTemplates(); }
+  catch (e) { $('#busytext').innerHTML = 'Could not load the app.<br>Connect to the internet once and reopen.'; $('.spin').style.display = 'none'; return; }
   $('#count').textContent = localStorage.getItem('mm_count') || 0;
   $('#tcount').textContent = TEMPLATES.length;
   show('home');
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  keepAwake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.ready.then(checkOffline); navigator.serviceWorker.addEventListener('controllerchange', checkOffline);
+    setTimeout(checkOffline, 4000);
+  }
 })();
+// the stall phone must not go to sleep between farmers
+async function keepAwake() { try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {} }
+// shows "Ready offline" once every file of the app is saved on the phone
+async function checkOffline() {
+  try {
+    const ks = await caches.keys(); if (!ks.length) return setTimeout(checkOffline, 4000);
+    const c = await caches.open(ks[ks.length - 1]), n = (await c.keys()).length;
+    const ok = n >= OFFLINE_FILES; $('#offline').textContent = ok ? '✓ Ready offline' : 'Saving for offline…';
+    $('#offline').classList.toggle('ok', ok); if (!ok) setTimeout(checkOffline, 4000);
+  } catch (e) {}
+}
 window.MM = { compose, prepareHead, placeHead, finish, initModels, loadImg, get templates() { return TEMPLATES; }, get results() { return RESULTS; } };

@@ -57,10 +57,12 @@ label.btn input{display:none}
 #big{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:8px}
 #msg{position:fixed;left:16px;right:16px;bottom:130px;background:#FBF5E6;color:#450C1C;padding:14px;border-radius:12px;font-size:17px;text-align:center;display:none;z-index:9}
 #msg.on{display:block}
+header small{text-align:right}#offline{font-size:13px;opacity:.75}#offline.ok{color:#E2A81C;opacity:1}
+.btn:disabled{opacity:.45}
 </style></head>
 <body>
 <section id="home" class="screen">
-  <header><img src="logo.svg" alt="MUSTMEAL"><small>Photos today: <b id="count">0</b></small></header>
+  <header><img src="logo.svg" alt="MUSTMEAL"><small>Photos today: <b id="count">0</b><br><span id="offline">Saving for offline…</span></small></header>
   <div class="hero">
     <p class="pa">ਇੱਕ ਫੋਟੋ — <span id="tcount">12</span> ਹੀਰੋ ਤਸਵੀਰਾਂ</p>
     <p>One photo → every hero picture</p>
