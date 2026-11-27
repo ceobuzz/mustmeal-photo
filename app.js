@@ -79,8 +79,8 @@ function pickFace(dets, W, H) {
 // Google's multiclass segmenter labels every pixel: 0 background, 1 hair, 2 body skin, 3 face skin (incl. beard),
 // 4 clothes, 5 accessories. A pagdi / dupatta comes out as 4 or 5. The model runs on a zoomed square around the head.
 const N_SEG = 512;
-function headParts(src, f) {
-  const side = 3.9 * Math.max(f.w, f.h), x0 = f.cx - side / 2, y0 = f.cy - 0.68 * side;
+function headParts(src, f, view) {
+  const side = view ? view.side : 3.9 * Math.max(f.w, f.h), x0 = view ? view.x0 : f.cx - side / 2, y0 = view ? view.y0 : f.cy - 0.68 * side;
   const r = seg.segment(squareView(src, x0, y0, side, N_SEG));
   const cm = r.confidenceMasks, n = cm[0].width, P = cm.map(m => Float32Array.from(m.getAsFloat32Array()));
   r.close();
@@ -114,7 +114,7 @@ function floatToCanvas(a, n) {
   for (let i = 0; i < n * n; i++) { const v = Math.round(255 * a[i]); id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; }
   x.putImageData(id, 0, 0); return c;
 }
-function cutHead(src, parts, f) {
+function cutHead(src, parts, f, boxOnly) {
   const { P, n, x0, y0, side } = parts, k = n / side;                 // photo px -> mask px
   const fx = (f.cx - x0) * k, fy = (f.cy - y0) * k, fw = f.w * k, fh = f.h * k;
   const ye = fy - 0.1 * fh, yc = fy + 0.25 * fh, chin = fy + 0.5 * fh, ecy = fy - 0.6 * fh;
@@ -155,9 +155,21 @@ function cutHead(src, parts, f) {
   // keep only what is joined to the face
   const fi = Math.round(fy) * n + Math.round(fx);
   const blob = flood(i => C[i] && Math.abs((i % n) - fx) < 4 && Math.abs(((i / n) | 0) - fy) < 4, i => C[i] > 0);
+  if (boxOnly) {                                                       // where the head is, in photo px (for the close second look)
+    let a = n, b = n, c = -1, d2 = -1;
+    for (let i = 0; i < n * n; i++) if (C[i] && blob[i]) { const x = i % n, y = (i / n) | 0; if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; if (y > d2) d2 = y; }
+    return c < 0 ? null : { cx: x0 + (a + c) / 2 / k, cy: y0 + (b + d2) / 2 / k, w: (c - a + 1) / k, h: (d2 - b + 1) / k };
+  }
   const A = new Float32Array(n * n), S = new Float32Array(n * n), NK = new Float32Array(n * n);
+  // small bites in the hair / pagdi outline (grey hair against a pale wall) are closed, above the eye line only
+  const kept = new Float32Array(n * n); for (let i = 0; i < n * n; i++) kept[i] = C[i] && blob[i] ? 1 : 0;
+  const cr = Math.max(2, Math.round(0.035 * fw)), dil = boxMean(kept, n, n, cr);
+  for (let i = 0; i < n * n; i++) dil[i] = dil[i] > 1e-6 ? 1 : 0;
+  const clo = boxMean(dil, n, n, cr), yTop = Math.round(ye);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const i = y * n + x; if (!C[i] || !blob[i]) continue;
+    const i = y * n + x;
+    if ((!C[i] || !blob[i]) && y < yTop && clo[i] > 0.999) { A[i] = 0.9; continue; }   // closed bite
+    if (!C[i] || !blob[i]) continue;
     let a = sm01((1 - P[0][i] - 0.2) / 0.5);
     const t = (y - chin) / fh, ad = Math.abs(x - fx) / fw;
     if (C[i] === 3) NK[i] = 1;
@@ -186,18 +198,29 @@ function cutHead(src, parts, f) {
   const g = guidedAlpha(a0, I, w, h, gr, 0.0015);
   const al = new Float32Array(w * h), o0 = new Uint8ClampedArray(d);
   for (let i = 0; i < w * h; i++) {
-    // the refined edge may only move within the soft band of the model mask (never opens holes or grows blobs)
-    const a = a0[i] < 0.02 ? 0 : a0[i] > 0.98 ? 1 : sm01((g[i] - 0.36) / 0.42) * Math.min(1, a0[i] * 2.2);
-    al[i] = a; if (a < 0.02) skin[i] = 0;
+    // the edge follows the real photo edge inside the model's soft band; where the model is sure, it is trusted
+    const m = a0[i]; let a;
+    if (m < 0.03) a = 0; else if (m > 0.97) a = 1;
+    else a = Math.min(Math.min(1, m * 2.5), Math.max(sm01((g[i] - 0.4) / 0.3), sm01((m - 0.42) / 0.3)));
+    al[i] = a;
+  }
+  { // pull the edge in by one pixel so no backdrop colour rides on the hair / pagdi edge
+    const e = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) { let m = 1;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++) for (let x2 = Math.max(0, xx - 1); x2 <= Math.min(w - 1, xx + 1); x2++) { const v = al[yy * w + x2]; if (v < m) m = v; }
+      e[y * w + xx] = m; }
+    for (let i = 0; i < w * h; i++) e[i] = 0.5 * (al[i] + e[i]);
+    const sb = boxMean(e, w, h, 1);                                     // one-pixel smoothing: no stair-steps on the hair line
+    for (let i = 0; i < w * h; i++) { al[i] = sm01((sb[i] - 0.12) / 0.76); if (al[i] < 0.02) skin[i] = 0; }
   }
   // backdrop colour must not cling to the edge: soft-edge pixels take the colour of the solid head pixels next to them
-  const rr = Math.max(2, Math.round(0.012 * fwc));
+  const rr = Math.max(2, Math.round(0.016 * fwc));
   for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
     const i = y * w + xx, a = al[i]; d[i * 4 + 3] = Math.round(255 * a);
-    if (a < 0.02 || a > 0.93) continue;
+    if (a < 0.02 || a > 0.97) continue;
     let r = 0, g2 = 0, b = 0, m = 0;
     for (let yy = Math.max(0, y - rr); yy <= Math.min(h - 1, y + rr); yy++) for (let x2 = Math.max(0, xx - rr); x2 <= Math.min(w - 1, xx + rr); x2++) {
-      const j = yy * w + x2; if (al[j] > 0.97) { r += o0[j * 4]; g2 += o0[j * 4 + 1]; b += o0[j * 4 + 2]; m++; }
+      const j = yy * w + x2; if (al[j] > 0.985) { r += o0[j * 4]; g2 += o0[j * 4 + 1]; b += o0[j * 4 + 2]; m++; }
     }
     if (m) { const t = 1 - a; d[i * 4] += (r / m - d[i * 4]) * t; d[i * 4 + 1] += (g2 / m - d[i * 4 + 1]) * t; d[i * 4 + 2] += (b / m - d[i * 4 + 2]) * t; }
   }
@@ -227,7 +250,11 @@ async function prepareHead(photo) {
   const src = toCanvas(photo, 2000);
   const f = pickFace(await detect(src), src.width, src.height);
   if (!f) throw new Error('noface');
-  const head = cutHead(src, headParts(src, f), f);
+  let parts = headParts(src, f);
+  // second, closer look: the model sees only the head, so hair and pagdi edges come out about twice as fine
+  const bb = cutHead(src, parts, f, true);
+  if (bb) { const s2 = 1.22 * Math.max(bb.w, bb.h); if (s2 < 0.85 * parts.side) parts = headParts(src, f, { side: s2, x0: bb.cx - s2 / 2, y0: bb.cy - s2 / 2 }); }
+  const head = cutHead(src, parts, f);
   head.facePx = Math.round(f.w); head.photo = (photo.width || 0) + '×' + (photo.height || 0);
   head.top = topOpaqueRow(head.canvas); head.ang = f.ang; head.ref = Math.max(head.fw, 0.93 * head.bm);   // face breadth used for sizing (wide faces are not blown up)
   return head;
