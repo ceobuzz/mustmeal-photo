@@ -160,7 +160,7 @@ function cutHead(src, parts, f, boxOnly) {
     for (let i = 0; i < n * n; i++) if (C[i] && blob[i]) { const x = i % n, y = (i / n) | 0; if (x < a) a = x; if (x > c) c = x; if (y < b) b = y; if (y > d2) d2 = y; }
     return c < 0 ? null : { cx: x0 + (a + c) / 2 / k, cy: y0 + (b + d2) / 2 / k, w: (c - a + 1) / k, h: (d2 - b + 1) / k };
   }
-  const A = new Float32Array(n * n), S = new Float32Array(n * n), NK = new Float32Array(n * n);
+  const A = new Float32Array(n * n), S = new Float32Array(n * n), NK = new Float32Array(n * n), HR = new Float32Array(n * n);
   // small bites in the hair / pagdi outline (grey hair against a pale wall) are closed, above the eye line only
   const kept = new Float32Array(n * n); for (let i = 0; i < n * n; i++) kept[i] = C[i] && blob[i] ? 1 : 0;
   const cr = Math.max(2, Math.round(0.035 * fw)), dil = boxMean(kept, n, n, cr);
@@ -176,7 +176,7 @@ function cutHead(src, parts, f, boxOnly) {
     if (C[i] === 3) a *= (1 - sm01((t - 0.02) / 0.36)) * (1 - sm01((ad - 0.26) / 0.18));   // a short piece of own neck, fading down and sideways into the poster hero's neck
     else if (C[i] === 2 && y >= yc) a *= 1 - sm01((t - 0.05) / 0.5);   // dupatta sides fade out below the jaw
     else if (y >= yc) { a *= 1 - sm01((t - 0.5) / 0.35); if (cls[i] === 1 && ad >= 0.62) a *= 1 - sm01((y - yc) / (0.3 * fh)); }
-    A[i] = a; S[i] = Math.min(1, P[2][i] + P[3][i]);
+    A[i] = a; S[i] = Math.min(1, P[2][i] + P[3][i]); HR[i] = P[1][i];
   }
   // crop of the photo around the head
   const W = src.width, H = src.height;
@@ -192,7 +192,7 @@ function cutHead(src, parts, f, boxOnly) {
     const md = mx.getImageData(0, 0, w, h).data, o = new Float32Array(w * h);
     for (let i = 0; i < w * h; i++) o[i] = md[i * 4] / 255; return o;
   };
-  const a0 = up(A), skin = up(S), neck = up(NK), I = new Float32Array(w * h);
+  const a0 = up(A), skin = up(S), neck = up(NK), hair = up(HR), I = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) I[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
   const fwc = f.w * q, gr = Math.max(3, Math.round(0.035 * fwc));
   const g = guidedAlpha(a0, I, w, h, gr, 0.0015);
@@ -203,6 +203,20 @@ function cutHead(src, parts, f, boxOnly) {
     if (m < 0.03) a = 0; else if (m > 0.97) a = 1;
     else a = Math.min(Math.min(1, m * 2.5), Math.max(sm01((g[i] - 0.4) / 0.3), sm01((m - 0.42) / 0.3)));
     al[i] = a;
+  }
+  { // short / grey hair against a wall of similar colour: the model can count wall as hair (a flat grey 'cap').
+    // Hair pixels that are the wall's colour are dropped, with a soft fade, so only real hair stays.
+    const bg = [], fy0 = (f.cy - T) * q;
+    for (let y = 0; y < Math.min(h, fy0); y += 2) for (let xx = 0; xx < w; xx += 2) { const i = y * w + xx; if (a0[i] < 0.02) bg.push(i); }
+    if (bg.length > 200) {
+      const med = c => { const v = bg.map(i => o0[i * 4 + c]).sort((p, q2) => p - q2); return v[v.length >> 1]; };
+      const B = [med(0), med(1), med(2)];
+      for (let i = 0; i < w * h; i++) {
+        if (al[i] < 0.02 || hair[i] < 0.5 || skin[i] > 0.3) continue;
+        const dd = Math.hypot(o0[i * 4] - B[0], o0[i * 4 + 1] - B[1], o0[i * 4 + 2] - B[2]);
+        al[i] *= sm01((dd - 22) / 30);
+      }
+    }
   }
   { // pull the edge in by one pixel so no backdrop colour rides on the hair / pagdi edge
     const e = new Float32Array(w * h);
@@ -227,7 +241,7 @@ function cutHead(src, parts, f, boxOnly) {
   x.putImageData(id, 0, 0);
   const bm = faceBreadth(cls, n, fx, fy, fw, fh) / k;                   // true face breadth in photo px
   const nw = neckWidth(cls, n, fx, fy, fw, fh) / k;                     // the person's own neck width in photo px (0 if hidden)
-  return { canvas: c, skin, neck, ax: (f.cx - L) * q, ay: (f.cy + f.h / 2 - T) * q, fw: f.w * q, bm: bm * q, nw: nw * q, face: { x: (f.cx - L) * q, y: (f.cy - T) * q, w: f.w * q, h: f.h * q } };
+  return { canvas: c, skin, neck, hair, ax: (f.cx - L) * q, ay: (f.cy + f.h / 2 - T) * q, fw: f.w * q, bm: bm * q, nw: nw * q, face: { x: (f.cx - L) * q, y: (f.cy - T) * q, w: f.w * q, h: f.h * q } };
 }
 // width of the face-skin area between the eye line and the nose (cheekbone breadth), in mask px
 function faceBreadth(cls, n, fx, fy, fw, fh) {
@@ -280,6 +294,13 @@ function meanSkin(ctx, x, y, w, h, minN = 40) {
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && isSkin(d[i], d[i + 1], d[i + 2])) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
   return n > minN ? [r / n, g / n, b / n] : null;
 }
+function meanNeck(ctx, x, y, w, h) {
+  x = Math.max(0, Math.round(x)); y = Math.max(0, Math.round(y)); w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
+  const d = ctx.getImageData(x, y, w, h).data; let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) { const R = d[i], G = d[i + 1], B = d[i + 2];
+    if (R > 90 && R >= G && G >= B && R - B > 25 && G > 0.42 * R) { r += R; g += G; b += B; n++; } }
+  return n > 0.4 * (d.length / 4) ? [r / n, g / n, b / n] : null;
+}
 // the poster hero's own skin tone, from the neck just under the grey oval (scene light already on it)
 function templateSkin(tpl) {
   if (tpl._skin !== undefined) return tpl._skin;
@@ -287,9 +308,12 @@ function templateSkin(tpl) {
   x.drawImage(tpl._img, 0, 0, OUT_W, OUT_H);
   const fw = tpl.faceW;
   // narrow column on the hero's own neck, just under the chin line (never the collar or kurta)
-  tpl._skin = meanSkin(x, tpl.headX - 0.2 * fw, tpl.chinY + 0.06 * fw, 0.4 * fw, 0.26 * fw, 25)
-           || meanSkin(x, tpl.headX - 0.3 * fw, tpl.chinY, 0.6 * fw, 0.5 * fw, 25)
-           || meanSkin(x, tpl.headX - 1.6 * fw, tpl.chinY, 3.2 * fw, 2.2 * fw);   // fallback: arms / chest skin
+  const ok = c2 => c2 && c2[1] > 0.35 * c2[0] ? c2 : null;   // real skin only, never a red kurta
+  tpl._skin = ok(meanSkin(x, tpl.headX - 0.2 * fw, tpl.chinY + 0.06 * fw, 0.4 * fw, 0.26 * fw, 25))
+           || ok(meanNeck(x, tpl.headX - 0.18 * fw, tpl.chinY + 0.04 * fw, 0.36 * fw, 0.18 * fw))
+           || ok(meanSkin(x, tpl.headX - 0.3 * fw, tpl.chinY, 0.6 * fw, 0.5 * fw, 25))
+           || ok(meanSkin(x, tpl.headX - 1.6 * fw, tpl.chinY, 3.2 * fw, 2.2 * fw))
+           || [205, 150, 115];                                                  // neutral warm skin if the poster shows none   // fallback: arms / chest skin
   return tpl._skin;
 }
 // Match ONLY real skin (face + neck, as labelled by the model) to the poster hero's skin. One even gain over all skin,
@@ -318,6 +342,9 @@ function gradedHead(tpl, head, noNeck) {
     const r0 = d[i * 4], b0 = d[i * 4 + 2], wt = sk[i] * (0.3 + 0.7 * sm01(((r0 - b0) / Math.max(40, r0) - 0.06) / 0.2));
     d[i * 4] = d[i * 4] * (1 + (gain[0] - 1) * wt); d[i * 4 + 1] = d[i * 4 + 1] * (1 + (gain[1] - 1) * wt); d[i * 4 + 2] = d[i * 4 + 2] * (1 + (gain[2] - 1) * wt);
   }
+  const hr = head.hair;                                                // hair picks up half of the poster's warm light
+  if (hr) for (let i = 0; i < w * h; i++) { const wt = 0.5 * hr[i] * (1 - sk[i]); if (wt < 0.03 || !d[i * 4 + 3]) continue;
+    for (let c = 0; c < 3; c++) d[i * 4 + c] = d[i * 4 + c] * (1 + (Math.sqrt(gain[c]) - 1) * wt * 2); }
   if (noNeck) { const nk = head.neck; for (let i = 0; i < w * h; i++) if (nk[i] > 0.01) d[i * 4 + 3] *= 1 - nk[i]; }
   ox.putImageData(id, 0, 0);
   return out;

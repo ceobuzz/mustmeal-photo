@@ -68,6 +68,11 @@
   "faceW": 155,
   "rosW": 156,
   "gender": "m",
+  "gamcha": {
+   "x": 597,
+   "y": 571,
+   "w": 1
+  },
   "baked": true
  },
  {
@@ -139,6 +144,11 @@
   "faceW": 163,
   "rosW": 171,
   "gender": "m",
+  "gamcha": {
+   "x": 582,
+   "y": 600,
+   "w": 1
+  },
   "baked": true
  },
  {
