@@ -330,13 +330,14 @@ function placeHead(tpl, head) {
   o.drawImage(tpl._img, 0, 0, OUT_W, OUT_H);
   const s = tpl.faceW / head.ref;
   const gam = !!(tpl.gamcha && GAMCHA);
-  if (gam) drawGamcha(o, tpl);
   // soft contact shadow under the chin, painted on the poster hero's neck / gamcha (not on the person)
   o.save(); o.filter = 'blur(' + Math.max(4, Math.round(0.08 * tpl.faceW)) + 'px)'; o.fillStyle = 'rgba(45,18,6,0.5)';
   o.beginPath(); o.ellipse(tpl.headX, tpl.chinY + 0.1 * tpl.faceW, 0.4 * tpl.faceW, 0.17 * tpl.faceW, 0, 0, Math.PI * 2); o.fill(); o.restore();
-  const hc = gradedHead(tpl, head, gam);
+  const hc = gradedHead(tpl, head, false);
   o.save(); o.translate(tpl.headX, tpl.chinY); o.rotate(-head.ang);
   o.drawImage(hc, -head.ax * s, -head.ay * s, head.canvas.width * s, head.canvas.height * s); o.restore();
+  // the gamcha goes on LAST, as its own layer over the joined head and body, so it covers the whole neck join
+  if (gam) drawGamcha(o, tpl);
   if (tpl._front) o.drawImage(tpl._front, 0, 0, OUT_W, OUT_H);
   return out;
 }
