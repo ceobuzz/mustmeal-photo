@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const OUT_W = 1200, OUT_H = 1800;            // 2:3 = 4x6 inch print at 300 dpi
 const TOP_ZONE = 0.22 * OUT_H, BAND_H = Math.round(0.12 * OUT_H);
-const OFFLINE_FILES = 55;
+const OFFLINE_FILES = 67;
 const BURG = '#6D162E', MUST = '#E2A81C', CREAM = '#FBF5E6', DEEP = '#450C1C', HELPLINE = '1800 103 3211';
 let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, seg = null, GAMCHA = null, logoImg = null, lastBlob = null;
 

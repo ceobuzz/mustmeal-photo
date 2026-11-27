@@ -216,5 +216,119 @@
    "w": 126
   },
   "baked": true
+ },
+ {
+  "id": "T13",
+  "title": "Dairy Di Malkin",
+  "pa": "",
+  "en": "DAIRY DI MALKIN",
+  "img": "templates/T13.jpg",
+  "thumb": "templates/T13_t.jpg",
+  "headX": 595,
+  "chinY": 732,
+  "faceW": 171,
+  "rosW": 171,
+  "gender": "f",
+  "gamcha": {
+   "x": 595,
+   "y": 723,
+   "w": 1
+  },
+  "baked": true
+ },
+ {
+  "id": "T14",
+  "title": "Pind Di Sherni",
+  "pa": "",
+  "en": "PIND DI SHERNI",
+  "img": "templates/T14.jpg",
+  "thumb": "templates/T14_t.jpg",
+  "headX": 593,
+  "chinY": 692,
+  "faceW": 158,
+  "rosW": 158,
+  "gender": "f",
+  "gamcha": {
+   "x": 593,
+   "y": 684,
+   "w": 1
+  },
+  "baked": true
+ },
+ {
+  "id": "T15",
+  "title": "Mehnat Di Rani",
+  "pa": "",
+  "en": "MEHNAT DI RANI",
+  "img": "templates/T15.jpg",
+  "thumb": "templates/T15_t.jpg",
+  "headX": 582,
+  "chinY": 624,
+  "faceW": 157,
+  "rosW": 157,
+  "gender": "f",
+  "gamcha": {
+   "x": 582,
+   "y": 616,
+   "w": 1
+  },
+  "baked": true
+ },
+ {
+  "id": "T16",
+  "title": "Asli Heroine",
+  "pa": "",
+  "en": "ASLI HEROINE",
+  "img": "templates/T16.jpg",
+  "thumb": "templates/T16_t.jpg",
+  "headX": 498,
+  "chinY": 638,
+  "faceW": 168,
+  "rosW": 168,
+  "gender": "f",
+  "gamcha": {
+   "x": 498,
+   "y": 630,
+   "w": 1
+  },
+  "baked": true
+ },
+ {
+  "id": "T17",
+  "title": "Kamaal Di Kisaan",
+  "pa": "",
+  "en": "KAMAAL DI KISAAN",
+  "img": "templates/T17.jpg",
+  "thumb": "templates/T17_t.jpg",
+  "headX": 598,
+  "chinY": 648,
+  "faceW": 169,
+  "rosW": 169,
+  "gender": "f",
+  "gamcha": {
+   "x": 598,
+   "y": 640,
+   "w": 1
+  },
+  "baked": true
+ },
+ {
+  "id": "T18",
+  "title": "Punjab Di Rani",
+  "pa": "",
+  "en": "PUNJAB DI RANI",
+  "img": "templates/T18.jpg",
+  "thumb": "templates/T18_t.jpg",
+  "headX": 598,
+  "chinY": 667,
+  "faceW": 147,
+  "rosW": 147,
+  "gender": "f",
+  "gamcha": {
+   "x": 598,
+   "y": 660,
+   "w": 1
+  },
+  "baked": true
  }
 ]
