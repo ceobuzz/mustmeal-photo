@@ -339,30 +339,6 @@ function drawEmblem(o, tpl, name) {
   o.font = mainFont.replace(/#/g, ms); o.fillStyle = MUST; o.fillText(main, x + w / 2, top + ms * 0.55);
   if (sub) { o.font = subFont.replace(/#/g, ss); o.fillStyle = CREAM; o.fillText(sub, x + w / 2, top + ms * 1.02 + ss * 0.6); }
 }
-// MUSTMEAL champion rosette pinned on the hero's chest, just below the farmer's beard line (never on the head)
-function drawRosette(o, tpl) {
-  if (!logoImg) return;
-  // sits on the chest below the beard line (a Sikh farmer's beard can reach well below the chin)
-  const fw = tpl.rosW || tpl.faceW, R = tpl.rosette ? tpl.rosette.r : Math.max(52, Math.min(72, 0.45 * fw));
-  const cx = tpl.rosette ? tpl.rosette.x : tpl.headX + 0.75 * fw;      // pinned on one side of the chest, like a medal
-  const cy = tpl.rosette ? tpl.rosette.y : tpl.chinY + 1.05 * fw + R;
-  o.save(); o.shadowColor = 'rgba(30,5,12,0.45)'; o.shadowBlur = 14; o.shadowOffsetY = 5;
-  // ribbon tails
-  for (const [dx, col] of [[-0.42, BURG], [0.42, MUST]]) {
-    o.beginPath(); o.moveTo(cx + dx * R - 0.28 * R, cy + 0.3 * R); o.lineTo(cx + dx * R + 0.28 * R, cy + 0.3 * R);
-    o.lineTo(cx + dx * R * 1.5 + 0.3 * R, cy + 1.75 * R); o.lineTo(cx + dx * R * 1.5, cy + 1.5 * R); o.lineTo(cx + dx * R * 1.5 - 0.3 * R, cy + 1.75 * R); o.closePath();
-    o.fillStyle = col; o.fill();
-  }
-  // scalloped mustard ring
-  o.beginPath(); const n = 24;
-  for (let i = 0; i <= n * 2; i++) { const a = i * Math.PI / n, rr = i % 2 ? R : R * 0.9; o.lineTo(cx + rr * Math.cos(a), cy + rr * Math.sin(a)); }
-  o.closePath(); o.fillStyle = MUST; o.fill(); o.restore();
-  o.beginPath(); o.arc(cx, cy, R * 0.8, 0, Math.PI * 2); o.fillStyle = BURG; o.fill();
-  o.beginPath(); o.arc(cx, cy, R * 0.72, 0, Math.PI * 2); o.lineWidth = Math.max(2, R * 0.04); o.strokeStyle = CREAM; o.stroke();
-  // the real logo, across the badge like a seal banner (logo is never redrawn, only scaled)
-  const lw = 2.2 * R, lh = lw * logoImg.height / logoImg.width;
-  o.drawImage(logoImg, cx - lw / 2, cy - lh / 2, lw, lh);
-}
 // farmer's name on a small burgundy ribbon just above the logo band (only when a name is typed)
 function drawNameRibbon(o, name) {
   if (!name) return;
@@ -384,7 +360,6 @@ function drawBand(o) {
 function finish(base, tpl, name) {
   const out = document.createElement('canvas'); out.width = OUT_W; out.height = OUT_H; const o = out.getContext('2d');
   o.drawImage(base, 0, 0);
-  drawRosette(o, tpl);
   if (tpl.baked) drawNameRibbon(o, name); else drawEmblem(o, tpl, name);   // baked = title emblem is part of the artwork
   drawBand(o);
   return out;
