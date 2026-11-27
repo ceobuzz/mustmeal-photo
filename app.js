@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const OUT_W = 1200, OUT_H = 1800;            // 2:3 = 4x6 inch print at 300 dpi
 const TOP_ZONE = 0.22 * OUT_H, BAND_H = Math.round(0.12 * OUT_H);
-const OFFLINE_FILES = 54;
+const OFFLINE_FILES = 55;
 const BURG = '#6D162E', MUST = '#E2A81C', CREAM = '#FBF5E6', DEEP = '#450C1C', HELPLINE = '1800 103 3211';
 let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, seg = null, GAMCHA = null, logoImg = null, lastBlob = null;
 
@@ -226,7 +226,8 @@ function cutHead(src, parts, f, boxOnly) {
   }
   x.putImageData(id, 0, 0);
   const bm = faceBreadth(cls, n, fx, fy, fw, fh) / k;                   // true face breadth in photo px
-  return { canvas: c, skin, neck, ax: (f.cx - L) * q, ay: (f.cy + f.h / 2 - T) * q, fw: f.w * q, bm: bm * q, face: { x: (f.cx - L) * q, y: (f.cy - T) * q, w: f.w * q, h: f.h * q } };
+  const nw = neckWidth(cls, n, fx, fy, fw, fh) / k;                     // the person's own neck width in photo px (0 if hidden)
+  return { canvas: c, skin, neck, ax: (f.cx - L) * q, ay: (f.cy + f.h / 2 - T) * q, fw: f.w * q, bm: bm * q, nw: nw * q, face: { x: (f.cx - L) * q, y: (f.cy - T) * q, w: f.w * q, h: f.h * q } };
 }
 // width of the face-skin area between the eye line and the nose (cheekbone breadth), in mask px
 function faceBreadth(cls, n, fx, fy, fw, fh) {
@@ -238,6 +239,18 @@ function faceBreadth(cls, n, fx, fy, fw, fh) {
     ws.push(b - a + 1);
   }
   ws.sort((p, q) => p - q); return ws.length ? ws[ws.length >> 1] : fw;
+}
+// width of the bare neck a little below the jaw (median of a few rows); 0 when a beard or dupatta hides it
+function neckWidth(cls, n, fx, fy, fw, fh) {
+  const ws = [];
+  for (let y = Math.round(fy + 0.72 * fh); y <= Math.round(fy + 0.9 * fh); y++) {
+    if (y < 0 || y >= n) continue; let a = Math.round(fx), b = a;
+    const ok = c => c === 2 || c === 3;
+    if (!ok(cls[y * n + a])) continue;
+    while (a > 0 && ok(cls[y * n + a - 1])) a--; while (b < n - 1 && ok(cls[y * n + b + 1])) b++;
+    if (b - a + 1 < 1.2 * fw) ws.push(b - a + 1);
+  }
+  ws.sort((p, q) => p - q); return ws.length >= 3 ? ws[ws.length >> 1] : 0;
 }
 function topOpaqueRow(c) {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -319,10 +332,25 @@ function headNoNeck(head) {
 }
 // Burgundy gamcha round the hero's neck: hides the join between the real face and the painted body.
 // It is a ready-made picture (never redrawn), only moved and scaled to each poster's neck.
-function drawGamcha(o, tpl) {
-  const g = tpl.gamcha, m = GAMCHA.meta, s = g.w / m.bandW;
-  o.save(); o.filter = 'brightness(1.08)'; o.shadowColor = 'rgba(35,10,4,0.45)'; o.shadowBlur = Math.max(4, 0.06 * g.w); o.shadowOffsetY = Math.max(2, 0.03 * g.w);
-  o.drawImage(GAMCHA.img, g.x - m.bandCx * s, g.y - m.bandTop * s, GAMCHA.img.width * s, GAMCHA.img.height * s); o.restore();
+// Gamcha in two layers: the part that goes round the BACK of the neck is drawn before the head (the head covers its
+// middle, only the sides show), the FRONT part after the head. Its size follows the farmer's own neck as placed on the
+// poster, so a slim neck gets a slim gamcha. The cloth pictures are never redrawn, only moved and scaled.
+function gamchaWidth(tpl, head) {
+  const s = tpl.faceW / head.ref, face = head.bm * s;                   // face breadth on the poster
+  const neck = head.nw ? head.nw * s : 0.78 * face;                    // hidden neck (beard): a normal neck for that face
+  return Math.max(0.82 * face, Math.min(1.0 * face, 1.22 * neck));     // cloth bunched round the neck, never wider than the jaw line
+}
+function drawGamchaBack(o, tpl, head) {
+  if (!GAMCHA.back) return;
+  const m = GAMCHA.meta, w = gamchaWidth(tpl, head), bw = 1.08 * w, sc = bw / m.backW, h = 0.8 * m.backH * sc;
+  // the loop behind the neck shows just above the front fold, at the two sides of the neck
+  o.drawImage(GAMCHA.back, tpl.headX - bw / 2, tpl.chinY - 0.1 * w - 0.28 * h, bw, h);
+}
+function drawGamcha(o, tpl, head) {
+  const m = GAMCHA.meta, w = gamchaWidth(tpl, head), s = w / m.bandW;
+  const y = tpl.chinY - 0.1 * w;                                        // top of the front fold sits just over the jaw line
+  o.save(); o.filter = 'brightness(1.06)'; o.shadowColor = 'rgba(35,10,4,0.45)'; o.shadowBlur = Math.max(4, 0.06 * w); o.shadowOffsetY = Math.max(2, 0.03 * w);
+  o.drawImage(GAMCHA.img, tpl.headX - m.bandCx * s, y - m.bandTop * s, GAMCHA.img.width * s, GAMCHA.img.height * s); o.restore();
 }
 function placeHead(tpl, head) {
   const out = document.createElement('canvas'); out.width = OUT_W; out.height = OUT_H; const o = out.getContext('2d');
@@ -333,11 +361,12 @@ function placeHead(tpl, head) {
   // soft contact shadow under the chin, painted on the poster hero's neck / gamcha (not on the person)
   o.save(); o.filter = 'blur(' + Math.max(4, Math.round(0.08 * tpl.faceW)) + 'px)'; o.fillStyle = 'rgba(45,18,6,0.5)';
   o.beginPath(); o.ellipse(tpl.headX, tpl.chinY + 0.1 * tpl.faceW, 0.4 * tpl.faceW, 0.17 * tpl.faceW, 0, 0, Math.PI * 2); o.fill(); o.restore();
+  if (gam) drawGamchaBack(o, tpl, head);
   const hc = gradedHead(tpl, head, false);
   o.save(); o.translate(tpl.headX, tpl.chinY); o.rotate(-head.ang);
   o.drawImage(hc, -head.ax * s, -head.ay * s, head.canvas.width * s, head.canvas.height * s); o.restore();
   // the gamcha goes on LAST, as its own layer over the joined head and body, so it covers the whole neck join
-  if (gam) drawGamcha(o, tpl);
+  if (gam) drawGamcha(o, tpl, head);
   if (tpl._front) o.drawImage(tpl._front, 0, 0, OUT_W, OUT_H);
   return out;
 }
@@ -399,7 +428,7 @@ let HEAD = null, RESULTS = [], viewIdx = -1;
 async function buildTemplates() {
   TEMPLATES = await (await fetch('templates/templates.json')).json();
   for (const t of TEMPLATES) { t._img = await loadImg(t.img); if (t.front) t._front = await loadImg(t.front); }
-  try { const meta = await (await fetch('templates/gamcha.json')).json(); GAMCHA = { meta, img: await loadImg(meta.img) }; } catch (e) { GAMCHA = null; }
+  try { const meta = await (await fetch('templates/gamcha.json')).json(); GAMCHA = { meta, img: await loadImg(meta.img), back: meta.back ? await loadImg(meta.back) : null }; } catch (e) { GAMCHA = null; }
 }
 async function startCamera() {
   show('cam');
@@ -535,4 +564,4 @@ async function checkOffline() {
     $('#offline').classList.toggle('ok', ok); if (!ok) setTimeout(checkOffline, 4000);
   } catch (e) {}
 }
-window.MM = { compose, prepareHead, placeHead, finish, initModels, loadImg, get templates() { return TEMPLATES; }, get results() { return RESULTS; } };
+window.MM = { setGamcha: g => { GAMCHA = g; }, compose, prepareHead, placeHead, finish, initModels, loadImg, get templates() { return TEMPLATES; }, get results() { return RESULTS; } };

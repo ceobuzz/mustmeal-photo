@@ -1,1 +1,1 @@
-{"img": "templates/gamcha.png", "bandW": 510, "bandCx": 255.5, "bandTop": 58, "w": 512, "h": 1034}
+{"img": "templates/gamcha.png", "back": "templates/gamcha_back.png", "bandW": 290, "bandCx": 320.0, "bandTop": 58, "w": 640, "h": 960, "backW": 533, "backH": 150, "backBandW": 533}
