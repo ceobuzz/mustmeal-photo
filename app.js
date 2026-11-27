@@ -3,9 +3,9 @@
 const $ = s => document.querySelector(s);
 const OUT_W = 1200, OUT_H = 1800;            // 2:3 = 4x6 inch print at 300 dpi
 const TOP_ZONE = 0.22 * OUT_H, BAND_H = Math.round(0.12 * OUT_H);
-const OFFLINE_FILES = 58;
+const OFFLINE_FILES = 52;
 const BURG = '#6D162E', MUST = '#E2A81C', CREAM = '#FBF5E6', DEEP = '#450C1C', HELPLINE = '1800 103 3211';
-let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, ss = null, logoImg = null, lastBlob = null;
+let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, seg = null, logoImg = null, lastBlob = null;
 
 let SCREEN = 'busy';
 function show(id) {
@@ -28,9 +28,11 @@ async function initModels() {
   fd.setOptions({ model: 'short', minDetectionConfidence: 0.45 });
   fd2 = new FaceDetection({ locateFile: f => 'lib/face_detection/' + f });
   fd2.setOptions({ model: 'full', minDetectionConfidence: 0.45 });
-  ss = new SelfieSegmentation({ locateFile: f => 'lib/selfie_segmentation/' + f });
-  ss.setOptions({ modelSelection: 0 });
-  await fd.initialize(); await fd2.initialize(); await ss.initialize();
+  await fd.initialize(); await fd2.initialize();
+  // cut-out engine. CPU on purpose: identical result on every phone (some phone graphics chips mix up the labels)
+  const { FilesetResolver, ImageSegmenter } = await import('./lib/tasks_vision/vision_bundle.mjs');
+  const files = await FilesetResolver.forVisionTasks('lib/tasks_vision/wasm');
+  seg = await ImageSegmenter.createFromOptions(files, { baseOptions: { modelAssetPath: 'lib/tasks_vision/selfie_multiclass_256x256.tflite', delegate: 'CPU' }, runningMode: 'IMAGE', outputCategoryMask: false, outputConfidenceMasks: true });
 }
 // Square crop of the photo (grey outside the edges), scaled to `size`. The models squash non-square input,
 // and miss faces that are small in the frame, so we always look at square, zoomed views.
@@ -57,19 +59,6 @@ async function detect(src) {
   }
   return [];
 }
-// person mask, computed on a zoomed square around the head (sharp edges on pagdi / dupatta)
-async function headMask(src, f) {
-  // tight zoom on the head (pagdi top to beard) so the model sees it large: much sharper edges
-  // wide enough for the tallest pagdi and the full dupatta width, so nothing is ever sliced off flat
-  const W = src.width, H = src.height, side = 3.9 * Math.max(f.w, f.h);
-  const x = f.cx - side / 2, y = f.cy - 0.68 * side;
-  const v = squareView(src, x, y, side, 640);
-  const p = once(ss); await ss.send({ image: v }); const sm = (await p).segmentationMask;
-  const mk = document.createElement('canvas'); mk.width = W; mk.height = H;
-  mk.getContext('2d').drawImage(sm, x, y, side, side);
-  return mk;
-}
-
 // ---------- core compose ----------
 function toCanvas(img, max = 1600) {
   const k = Math.min(1, max / Math.max(img.width, img.height));
@@ -86,193 +75,145 @@ function pickFace(dets, W, H) {
   if (k.length >= 2) { ang = Math.atan2((k[1].y - k[0].y) * H, (k[1].x - k[0].x) * W); if (Math.abs(ang) > 12 * Math.PI / 180) ang = 0; }
   return { cx: b.xCenter * W, cy: b.yCenter * H, w: b.width * W, h: b.height * H, ang };
 }
-function keepFaceBlob(mx, w, h, fx, fy) {
-  const id = mx.getImageData(0, 0, w, h), d = id.data, seen = new Uint8Array(w * h);
-  const st = []; const sx0 = Math.round(fx), sy0 = Math.round(fy);
-  for (let dy = -6; dy <= 6; dy += 3) for (let dx = -6; dx <= 6; dx += 3) {
-    const x = sx0 + dx, y = sy0 + dy; if (x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3]) { seen[y * w + x] = 1; st.push(y * w + x); }
-  }
-  if (!st.length) return;                       // face not in mask: leave as is
-  while (st.length) {
-    const i = st.pop(), x = i % w, y = (i / w) | 0;
-    if (x > 0 && !seen[i - 1] && d[(i - 1) * 4 + 3]) { seen[i - 1] = 1; st.push(i - 1); }
-    if (x < w - 1 && !seen[i + 1] && d[(i + 1) * 4 + 3]) { seen[i + 1] = 1; st.push(i + 1); }
-    if (y > 0 && !seen[i - w] && d[(i - w) * 4 + 3]) { seen[i - w] = 1; st.push(i - w); }
-    if (y < h - 1 && !seen[i + w] && d[(i + w) * 4 + 3]) { seen[i + w] = 1; st.push(i + w); }
-  }
-  for (let i = 0; i < w * h; i++) if (!seen[i]) d[i * 4 + 3] = 0;
-  mx.putImageData(id, 0, 0);
+// ---------- head cut-out ----------
+// Google's multiclass segmenter labels every pixel: 0 background, 1 hair, 2 body skin, 3 face skin (incl. beard),
+// 4 clothes, 5 accessories. A pagdi / dupatta comes out as 4 or 5. The model runs on a zoomed square around the head.
+const N_SEG = 512;
+function headParts(src, f) {
+  const side = 3.9 * Math.max(f.w, f.h), x0 = f.cx - side / 2, y0 = f.cy - 0.68 * side;
+  const r = seg.segment(squareView(src, x0, y0, side, N_SEG));
+  const cm = r.confidenceMasks, n = cm[0].width, P = cm.map(m => Float32Array.from(m.getAsFloat32Array()));
+  r.close();
+  return { P, n, x0, y0, side };
 }
-function erodeAlpha(mx, w, h, r) {
-  const id = mx.getImageData(0, 0, w, h), d = id.data, a = new Uint8Array(w * h), t = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {      // horizontal min
-    let m = 255; for (let k = -r; k <= r && m; k++) { const xx = x + k; if (xx >= 0 && xx < w) m = Math.min(m, a[y * w + xx]); }
-    t[y * w + x] = m;
-  }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {      // vertical min
-    let m = 255; for (let k = -r; k <= r && m; k++) { const yy = y + k; if (yy >= 0 && yy < h) m = Math.min(m, t[yy * w + x]); }
-    d[(y * w + x) * 4 + 3] = m;
-  }
-  mx.putImageData(id, 0, 0);
+const sm01 = t => { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); };
+// separable box mean, radius r
+function boxMean(a, w, h, r) {
+  const t = new Float32Array(w * h), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { let s = 0, n = 0; const b = y * w;
+    for (let x = 0; x <= r && x < w; x++) { s += a[b + x]; n++; }
+    for (let x = 0; x < w; x++) { t[b + x] = s / n; const xa = x + r + 1, xr = x - r; if (xa < w) { s += a[b + xa]; n++; } if (xr >= 0) { s -= a[b + xr]; n--; } } }
+  for (let x = 0; x < w; x++) { let s = 0, n = 0;
+    for (let y = 0; y <= r && y < h; y++) { s += t[y * w + x]; n++; }
+    for (let y = 0; y < h; y++) { o[y * w + x] = s / n; const ya = y + r + 1, yr = y - r; if (ya < h) { s += t[ya * w + x]; n++; } if (yr >= 0) { s -= t[yr * w + x]; n--; } } }
+  return o;
 }
-// Backdrop colour = median of the photo's border around the head crop. Edge pixels of the cut-out that match it
-// closely are removed, but only beside/below the face (from the eyebrows down) and never inside the face core,
-// so the pagdi / dupatta on top is never trimmed.
-function trimBackdrop(mx, src, L, T, w, h, f) {
-  const sc = src.getContext('2d', { willReadFrequently: true });
-  const px = sc.getImageData(Math.round(L), Math.round(T), w, h).data;
-  const samp = [];
-  for (let x = 0; x < w; x += 4) { samp.push(0 * w + x); samp.push((Math.min(h - 1, 2)) * w + x); }
-  for (let y = 0; y < h * 0.6; y += 4) { samp.push(y * w); samp.push(y * w + w - 1); }
-  const ch = k => samp.map(i => px[i * 4 + k]).sort((a, b) => a - b)[samp.length >> 1];
-  const bg = [ch(0), ch(1), ch(2)];
-  const id = mx.getImageData(0, 0, w, h), d = id.data;
-  const fx = f.cx - L, fy = f.cy - T, yTop = fy - 0.25 * f.h, band = Math.max(4, Math.round(0.06 * f.w));
-  // distance-to-edge test: a pixel is "edge" if any transparent pixel lies within `band` horizontally
-  for (let y = Math.max(0, Math.round(yTop)); y < h; y++) {
-    let lastT = -1e9;
-    const row = y * w;
-    const rowAlpha = i => d[(row + i) * 4 + 3];
-    const nearEdge = new Uint8Array(w);
-    for (let x = 0; x < w; x++) { if (!rowAlpha(x)) lastT = x; if (x - lastT <= band) nearEdge[x] = 1; }
-    lastT = 1e9;
-    for (let x = w - 1; x >= 0; x--) { if (!rowAlpha(x)) lastT = x; if (lastT - x <= band) nearEdge[x] = 1; }
-    for (let x = 0; x < w; x++) {
-      const i = (row + x) * 4; if (!d[i + 3] || !nearEdge[x]) continue;
-      const ex = (x - fx) / (0.55 * f.w), ey = (y - fy) / (0.6 * f.h); if (ex * ex + ey * ey < 1) continue;   // face core untouched
-      if (Math.abs(px[i] - bg[0]) < 11 && Math.abs(px[i + 1] - bg[1]) < 11 && Math.abs(px[i + 2] - bg[2]) < 11) d[i + 3] = 0;
+// edge-aware refinement: the soft model mask is snapped to the real edges of the photo (hair line, pagdi edge, jaw)
+function guidedAlpha(p, I, w, h, r, eps) {
+  const mI = boxMean(I, w, h, r), mp = boxMean(p, w, h, r), n = w * h;
+  const II = new Float32Array(n), Ip = new Float32Array(n);
+  for (let i = 0; i < n; i++) { II[i] = I[i] * I[i]; Ip[i] = I[i] * p[i]; }
+  const mII = boxMean(II, w, h, r), mIp = boxMean(Ip, w, h, r), a = new Float32Array(n), b = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const v = mII[i] - mI[i] * mI[i], c = mIp[i] - mI[i] * mp[i]; a[i] = c / (v + eps); b[i] = mp[i] - a[i] * mI[i]; }
+  const ma = boxMean(a, w, h, r), mb = boxMean(b, w, h, r), q = new Float32Array(n);
+  for (let i = 0; i < n; i++) q[i] = ma[i] * I[i] + mb[i];
+  return q;
+}
+function floatToCanvas(a, n) {
+  const c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'), id = x.createImageData(n, n);
+  for (let i = 0; i < n * n; i++) { const v = Math.round(255 * a[i]); id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = v; id.data[i * 4 + 3] = 255; }
+  x.putImageData(id, 0, 0); return c;
+}
+function cutHead(src, parts, f) {
+  const { P, n, x0, y0, side } = parts, k = n / side;                 // photo px -> mask px
+  const fx = (f.cx - x0) * k, fy = (f.cy - y0) * k, fw = f.w * k, fh = f.h * k;
+  const ye = fy - 0.1 * fh, yc = fy + 0.25 * fh, chin = fy + 0.5 * fh, ecy = fy - 0.6 * fh;
+  const C = new Uint8Array(n * n);                                     // 1 face / hair, 2 head cover, 3 own neck
+  const cls = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x; let c = 0, m = P[0][i];
+    for (let j = 1; j < 6; j++) if (P[j][i] > m) { m = P[j][i]; c = j; }
+    cls[i] = c; if (!c) continue;
+    const dx = (x - fx) / fw, ad = Math.abs(dx), ey = (y - ecy) / (1.95 * fh);
+    if (y < yc) {
+      // above the jaw line: wide oval over the eyes (whole pagdi / dupatta top), narrower from eyes to jaw
+      const rx = y < ye ? 1.7 : 1.28;
+      if ((dx / rx) * (dx / rx) + ey * ey > 1) continue;
+      C[i] = (c === 4 || c === 5) ? 2 : (c === 2 ? (ad < 0.85 ? 1 : 0) : 1);
+    } else {
+      const t = (y - chin) / fh;                                       // below the jaw line: jaw, beard and a short piece of neck only
+      if (c === 3) C[i] = ad < 0.85 && t < 0.85 ? 1 : 0;
+      else if (c === 1) C[i] = ad < 0.62 && t < 0.85 ? 1 : (ad < 1.28 && y < yc + 0.3 * fh ? 1 : 0);
+      else if (c === 2) C[i] = ad < 0.44 && t < 0.42 ? 3 : 0;
+      else if ((c === 4 || c === 5) && ad > 0.5 && ad < 1.3 && t < 0.55) C[i] = 2;   // dupatta falling beside the neck
     }
   }
-  mx.putImageData(id, 0, 0);
-  keepFaceBlob(mx, w, h, fx, fy);
-}
-// Below the chin: remove smooth pixels that match the person's clothing colour (sampled at the shoulders).
-// Beard hair is textured, so it is kept; the poster's own neck and collar show instead of the photo's kurta.
-function dropCollar(mx, src, L, T, w, h, f) {
-  const sc = src.getContext('2d', { willReadFrequently: true });
-  const px = sc.getImageData(Math.round(L), Math.round(T), w, h).data;
-  const fx = f.cx - L, chin = f.cy + f.h / 2 - T;
-  const sy = Math.min(h - 3, Math.round(chin + 0.3 * f.h)), samp = [];
-  for (const sx0 of [fx - 1.35 * f.w, fx + 1.35 * f.w]) for (let dy = -6; dy <= 6; dy += 3) for (let dx = -10; dx <= 10; dx += 5) {
-    const x = Math.round(sx0 + dx), y = sy + dy; if (x >= 0 && x < w && y >= 0 && y < h) samp.push((y * w + x) * 4);
+  // a head cover must hang from the top of the head: cloth that only touches from below is a collar or shoulder -> dropped
+  const flood = (seedOK, passOK) => {
+    const seen = new Uint8Array(n * n), st = [];
+    for (let i = 0; i < n * n; i++) if (seedOK(i)) { seen[i] = 1; st.push(i); }
+    while (st.length) { const i = st.pop(), x = i % n;
+      if (x > 0 && !seen[i - 1] && passOK(i - 1)) { seen[i - 1] = 1; st.push(i - 1); }
+      if (x < n - 1 && !seen[i + 1] && passOK(i + 1)) { seen[i + 1] = 1; st.push(i + 1); }
+      if (i >= n && !seen[i - n] && passOK(i - n)) { seen[i - n] = 1; st.push(i - n); }
+      if (i < n * (n - 1) && !seen[i + n] && passOK(i + n)) { seen[i + n] = 1; st.push(i + n); } }
+    return seen;
+  };
+  const brow = fy - 0.45 * fh;
+  const cov = flood(i => C[i] === 2 && ((i / n) | 0) < brow, i => C[i] === 2);
+  for (let i = 0; i < n * n; i++) if (C[i] === 2 && !cov[i]) C[i] = 0;
+  // keep only what is joined to the face
+  const fi = Math.round(fy) * n + Math.round(fx);
+  const blob = flood(i => C[i] && Math.abs((i % n) - fx) < 4 && Math.abs(((i / n) | 0) - fy) < 4, i => C[i] > 0);
+  const A = new Float32Array(n * n), S = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x; if (!C[i] || !blob[i]) continue;
+    let a = sm01((1 - P[0][i] - 0.2) / 0.5);
+    const t = (y - chin) / fh, ad = Math.abs(x - fx) / fw;
+    if (C[i] === 3) a *= (1 - sm01((t - 0.02) / 0.36)) * (1 - sm01((ad - 0.26) / 0.18));   // a short piece of own neck, fading down and sideways into the poster hero's neck
+    else if (C[i] === 2 && y >= yc) a *= 1 - sm01((t - 0.05) / 0.5);   // dupatta sides fade out below the jaw
+    else if (y >= yc) { a *= 1 - sm01((t - 0.5) / 0.35); if (cls[i] === 1 && ad >= 0.62) a *= 1 - sm01((y - yc) / (0.3 * fh)); }
+    A[i] = a; S[i] = Math.min(1, P[2][i] + P[3][i]);
   }
-  if (samp.length < 10) return;
-  const med = k => samp.map(i => px[i + k]).sort((a, b) => a - b)[samp.length >> 1];
-  const cl = [med(0), med(1), med(2)];
-  const lum = i => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-  const id = mx.getImageData(0, 0, w, h), d = id.data;
-  for (let y = Math.round(chin + 0.08 * f.h); y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
-    const i = (y * w + x) * 4; if (!d[i + 3]) continue;
-    if (Math.abs(px[i] - cl[0]) > 22 || Math.abs(px[i + 1] - cl[1]) > 22 || Math.abs(px[i + 2] - cl[2]) > 22) continue;
-    let m = 0, m2 = 0;                                // 5x5 texture: hair is busy, cloth is smooth
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = lum(i + (dy * w + dx) * 4); m += v; m2 += v * v; }
-    m /= 25; if (m2 / 25 - m * m < 30) d[i + 3] = 0;
-  }
-  mx.putImageData(id, 0, 0);
-}
-function beardOnlyBelowChin(mx, src, L, T, w, h, f) {
-  const sc = src.getContext('2d', { willReadFrequently: true });
-  const px = sc.getImageData(Math.round(L), Math.round(T), w, h).data;
-  const chin = Math.round(f.cy + f.h / 2 - T + 0.06 * f.h);
-  const id = mx.getImageData(0, 0, w, h), d = id.data;
-  const lum = i => 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-  const keep = new Uint8Array(w * h);
-  for (let y = Math.max(2, chin); y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
-    const i = (y * w + x) * 4; if (!d[i + 3]) continue;
-    let m = 0, m2 = 0;
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const v = lum(i + (dy * w + dx) * 4); m += v; m2 += v * v; }
-    m /= 25; if (m2 / 25 - m * m > 55 || isSkin(px[i], px[i + 1], px[i + 2])) keep[y * w + x] = 1;   // keep beard hair and neck skin; drop cloth
-  }
-  // close small gaps inside the beard (dilate 4 then erode 4)
-  const r = 4, tmp = new Uint8Array(w * h), out = new Uint8Array(w * h);
-  for (let y = chin; y < h; y++) for (let x = 0; x < w; x++) { let v = 0; for (let k = -r; k <= r && !v; k++) { const xx = x + k; if (xx >= 0 && xx < w && keep[y * w + xx]) v = 1; } tmp[y * w + x] = v; }
-  for (let y = chin; y < h; y++) for (let x = 0; x < w; x++) { let v = 0; for (let k = -r; k <= r && !v; k++) { const yy = y + k; if (yy >= chin && yy < h && tmp[yy * w + x]) v = 1; } out[y * w + x] = v; }
-  for (let y = chin; y < h; y++) for (let x = 0; x < w; x++) { let v = 1; for (let k = -r; k <= r && v; k++) { const xx = x + k; if (xx >= 0 && xx < w && !out[y * w + xx]) v = 0; } tmp[y * w + x] = v; }
-  for (let y = chin; y < h; y++) for (let x = 0; x < w; x++) { let v = 1; for (let k = -r; k <= r && v; k++) { const yy = y + k; if (yy >= chin && yy < h && !tmp[yy * w + x]) v = 0; } if (!v) d[(y * w + x) * 4 + 3] = 0; }
-  mx.putImageData(id, 0, 0);
-  keepFaceBlob(mx, w, h, f.cx - L, f.cy - T);
-}
-function openBelowBrow(mx, w, h, y0, r) {
-  y0 = Math.max(0, Math.round(y0));
-  const id = mx.getImageData(0, 0, w, h), d = id.data, a = new Uint8Array(w * h), t = new Uint8Array(w * h), e = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3] > 0 ? 1 : 0;
-  const pass = (src, dst, horiz, op) => { for (let y = y0; y < h; y++) for (let x = 0; x < w; x++) {
-    let v = op; for (let k = -r; k <= r; k++) { const xx = horiz ? x + k : x, yy = horiz ? y : y + k; if (xx < 0 || xx >= w || yy < y0 || yy >= h) continue; const s2 = src[yy * w + xx]; if (op ? !s2 : s2) { v = 1 - op; break; } }
-    dst[y * w + x] = v; } };
-  pass(a, t, true, 1); pass(t, e, false, 1);        // erode
-  pass(e, t, true, 0); pass(t, e, false, 0);        // dilate
-  for (let y = y0; y < h; y++) for (let x = 0; x < w; x++) if (!e[y * w + x]) d[(y * w + x) * 4 + 3] = 0;
-  mx.putImageData(id, 0, 0);
-}
-function cutHead(src, mask, f) {
+  // crop of the photo around the head
   const W = src.width, H = src.height;
-  const L = Math.max(0, f.cx - 1.9 * f.w), R = Math.min(W, f.cx + 1.9 * f.w);
-  const T = Math.max(0, f.cy - f.h / 2 - 2.1 * f.h), B = Math.min(H, f.cy + f.h / 2 + 0.45 * f.h);
-  const w = Math.round(R - L), h = Math.round(B - T);
-  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
-  // hard-threshold the soft mask (removes see-through background), then soften only the edge
-  const m = document.createElement('canvas'); m.width = w; m.height = h; const mx = m.getContext('2d', { willReadFrequently: true });
-  mx.drawImage(mask, L, T, w, h, 0, 0, w, h);
-  const id = mx.getImageData(0, 0, w, h), d = id.data;
-  for (let i = 0; i < d.length; i += 4) { const a = Math.max(d[i + 3], d[i]) ; const v = a > 165 ? 255 : 0; d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = v; }
-  mx.putImageData(id, 0, 0);
-  // keep only the head zone: a tall oval for face + pagdi/dupatta, and a narrow neck below it (drops shoulders, other people, box edges)
-  const sh = document.createElement('canvas'); sh.width = w; sh.height = h; const sx = sh.getContext('2d'); sx.fillStyle = '#fff';
-  const fcx = f.cx - L, fcy = f.cy - T, cut = fcy + 0.2 * f.h;  // below the cut line: only jaw/beard and neck, no shoulders
-  sx.save(); sx.beginPath(); sx.rect(0, 0, w, cut); sx.clip();
-  // above the eyes: wide oval (whole pagdi / dupatta top). Eyes to chin: narrower oval (face, beard, dupatta at the cheeks)
-  // so a raised hand, arm or shoulder beside the face is left out
-  const eye = fcy - 0.1 * f.h;
-  sx.save(); sx.beginPath(); sx.rect(0, 0, w, eye); sx.clip();
-  sx.beginPath(); sx.ellipse(fcx, fcy - 0.6 * f.h, 1.7 * f.w, 1.95 * f.h, 0, 0, Math.PI * 2); sx.fill(); sx.restore();
-  sx.beginPath(); sx.ellipse(fcx, fcy - 0.6 * f.h, 1.28 * f.w, 1.95 * f.h, 0, 0, Math.PI * 2); sx.fill(); sx.restore();
-  sx.beginPath(); sx.moveTo(fcx - 0.62 * f.w, cut - 1); sx.lineTo(fcx + 0.62 * f.w, cut - 1);
-  sx.lineTo(fcx + 0.38 * f.w, fcy + 0.75 * f.h); sx.lineTo(fcx + 0.3 * f.w, h); sx.lineTo(fcx - 0.3 * f.w, h);
-  sx.lineTo(fcx - 0.38 * f.w, fcy + 0.75 * f.h); sx.closePath(); sx.fill();
-  mx.globalCompositeOperation = 'destination-in'; mx.drawImage(sh, 0, 0);
-  mx.globalCompositeOperation = 'source-over';
-  keepFaceBlob(mx, w, h, fcx, fcy);   // drop loose background bits that are not joined to the face
-  erodeAlpha(mx, w, h, Math.max(2, Math.round(w / 220)));   // pull the edge in a little so no background halo shows
-  trimBackdrop(mx, src, L, T, w, h, f);   // remove leftover backdrop slivers at the edge (never in the pagdi zone)
-  sideClean(mx, src, L, T, w, h, f);   // beside the lower face keep only the head-cloth colour and hair (drops shirt shoulders / hands)
-  beardOnlyBelowChin(mx, src, L, T, w, h, f);   // below the chin keep only beard hair; the poster's own neck shows (no collar, no photo neck)
-  openBelowBrow(mx, w, h, f.cy - T - 0.25 * f.h, Math.max(4, Math.round(0.05 * f.w)));   // removes thin slivers beside the face; pagdi zone untouched
-  x.filter = 'blur(' + Math.max(1, w / 400) + 'px)'; x.drawImage(m, 0, 0); x.filter = 'none';
-  x.globalCompositeOperation = 'source-in'; x.drawImage(src, L, T, w, h, 0, 0, w, h);
-  // soft fade below the chin so the neck blends into the template's neck
-  const chin = (f.cy + f.h / 2) - T;
-  // fully solid down to the beard line, then a short fade of the lower neck only (no see-through ghosting)
-  const g = x.createLinearGradient(0, chin + 0.22 * f.h, 0, h);
-  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)');
-  x.globalCompositeOperation = 'destination-out'; x.fillStyle = g; x.fillRect(0, chin, w, h - chin);
-  return { canvas: c, ax: f.cx - L, ay: chin, fw: f.w, face: { x: f.cx - L, y: f.cy - T, w: f.w, h: f.h } };
+  const L = Math.max(0, Math.floor(f.cx - 1.9 * f.w)), R = Math.min(W, Math.ceil(f.cx + 1.9 * f.w));
+  const T = Math.max(0, Math.floor(f.cy - f.h / 2 - 2.1 * f.h)), B = Math.min(H, Math.ceil(f.cy + f.h / 2 + 0.9 * f.h));
+  const q = Math.min(1, 820 / (R - L)), w = Math.round((R - L) * q), h = Math.round((B - T) * q);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high'; x.drawImage(src, L, T, R - L, B - T, 0, 0, w, h);
+  const id = x.getImageData(0, 0, w, h), d = id.data;
+  const up = (arr) => {                                                 // mask (n x n) -> crop size, smooth
+    const m = document.createElement('canvas'); m.width = w; m.height = h; const mx = m.getContext('2d', { willReadFrequently: true });
+    mx.imageSmoothingQuality = 'high'; mx.drawImage(floatToCanvas(arr, n), (x0 - L) * q, (y0 - T) * q, side * q, side * q);
+    const md = mx.getImageData(0, 0, w, h).data, o = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) o[i] = md[i * 4] / 255; return o;
+  };
+  const a0 = up(A), skin = up(S), I = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) I[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
+  const fwc = f.w * q, gr = Math.max(3, Math.round(0.035 * fwc));
+  const g = guidedAlpha(a0, I, w, h, gr, 0.0015);
+  const al = new Float32Array(w * h), o0 = new Uint8ClampedArray(d);
+  for (let i = 0; i < w * h; i++) {
+    // the refined edge may only move within the soft band of the model mask (never opens holes or grows blobs)
+    const a = a0[i] < 0.02 ? 0 : a0[i] > 0.98 ? 1 : sm01((g[i] - 0.36) / 0.42) * Math.min(1, a0[i] * 2.2);
+    al[i] = a; if (a < 0.02) skin[i] = 0;
+  }
+  // backdrop colour must not cling to the edge: soft-edge pixels take the colour of the solid head pixels next to them
+  const rr = Math.max(2, Math.round(0.012 * fwc));
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    const i = y * w + xx, a = al[i]; d[i * 4 + 3] = Math.round(255 * a);
+    if (a < 0.02 || a > 0.93) continue;
+    let r = 0, g2 = 0, b = 0, m = 0;
+    for (let yy = Math.max(0, y - rr); yy <= Math.min(h - 1, y + rr); yy++) for (let x2 = Math.max(0, xx - rr); x2 <= Math.min(w - 1, xx + rr); x2++) {
+      const j = yy * w + x2; if (al[j] > 0.97) { r += o0[j * 4]; g2 += o0[j * 4 + 1]; b += o0[j * 4 + 2]; m++; }
+    }
+    if (m) { const t = 1 - a; d[i * 4] += (r / m - d[i * 4]) * t; d[i * 4 + 1] += (g2 / m - d[i * 4 + 1]) * t; d[i * 4 + 2] += (b / m - d[i * 4 + 2]) * t; }
+  }
+  x.putImageData(id, 0, 0);
+  const bm = faceBreadth(cls, n, fx, fy, fw, fh) / k;                   // true face breadth in photo px
+  return { canvas: c, skin, ax: (f.cx - L) * q, ay: (f.cy + f.h / 2 - T) * q, fw: f.w * q, bm: bm * q, face: { x: (f.cx - L) * q, y: (f.cy - T) * q, w: f.w * q, h: f.h * q } };
 }
-// Beside the lower face (eye line to chin, outside the cheeks) a shirt shoulder or a hand can join the head.
-// Keep a pixel there only if it matches the person's own head cloth (pagdi / dupatta, sampled above the forehead)
-// or is dark hair / beard. The pagdi zone above the eyes is never touched.
-function sideClean(mx, src, L, T, w, h, f) {
-  const fcx = f.cx - L, fcy = f.cy - T;
-  const sc = src.getContext ? src : toCanvas(src);
-  const sd = sc.getContext('2d', { willReadFrequently: true }).getImageData(L, T, w, h).data;
-  const id = mx.getImageData(0, 0, w, h), d = id.data;
-  const rs = [], gs = [], bs = [];
-  const y0 = Math.max(0, Math.round(fcy - 1.15 * f.h)), y1 = Math.max(1, Math.round(fcy - 0.62 * f.h));
-  for (let y = y0; y < y1; y += 2) for (let x = Math.max(0, Math.round(fcx - 0.6 * f.w)); x < Math.min(w, fcx + 0.6 * f.w); x += 2) {
-    const i = (y * w + x) * 4; if (d[i + 3] > 200) { rs.push(sd[i]); gs.push(sd[i + 1]); bs.push(sd[i + 2]); }
+// width of the face-skin area between the eye line and the nose (cheekbone breadth), in mask px
+function faceBreadth(cls, n, fx, fy, fw, fh) {
+  const ws = [];
+  for (let y = Math.round(fy - 0.12 * fh); y <= Math.round(fy + 0.12 * fh); y++) {
+    if (y < 0 || y >= n) continue; let a = Math.round(fx), b = a;
+    if (cls[y * n + a] !== 3) continue;
+    while (a > 0 && cls[y * n + a - 1] === 3) a--; while (b < n - 1 && cls[y * n + b + 1] === 3) b++;
+    ws.push(b - a + 1);
   }
-  if (rs.length < 30) return;
-  const med = a => a.sort((p, q) => p - q)[a.length >> 1], cr = med(rs), cg = med(gs), cb = med(bs);
-  const ya = Math.round(fcy - 0.1 * f.h), yb = Math.min(h, Math.round(fcy + 0.2 * f.h));
-  for (let y = Math.max(0, ya); y < yb; y++) for (let x = 0; x < w; x++) {
-    if (Math.abs(x - fcx) < 0.74 * f.w) continue;
-    const i = (y * w + x) * 4; if (!d[i + 3]) continue;
-    const r = sd[i], g = sd[i + 1], b = sd[i + 2], lum = 0.3 * r + 0.59 * g + 0.11 * b;
-    const dist = Math.hypot(r - cr, g - cg, b - cb);
-    if (dist > 70 && lum > 75) d[i + 3] = 0;
-  }
-  mx.putImageData(id, 0, 0);
-  keepFaceBlob(mx, w, h, fcx, fcy);
+  ws.sort((p, q) => p - q); return ws.length ? ws[ws.length >> 1] : fw;
 }
 function topOpaqueRow(c) {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -282,20 +223,21 @@ function topOpaqueRow(c) {
 // ---------- one photo -> every template ----------
 // Find the face and cut the real head ONCE; it is then only moved / scaled / slightly levelled onto each template.
 async function prepareHead(photo) {
-  const src = toCanvas(photo);
+  const src = toCanvas(photo, 2000);
   const f = pickFace(await detect(src), src.width, src.height);
   if (!f) throw new Error('noface');
-  const head = cutHead(src, await headMask(src, f), f);
-  head.top = topOpaqueRow(head.canvas); head.ang = f.ang;
+  const head = cutHead(src, headParts(src, f), f);
+  head.facePx = Math.round(f.w); head.photo = (photo.width || 0) + '×' + (photo.height || 0);
+  head.top = topOpaqueRow(head.canvas); head.ang = f.ang; head.ref = Math.max(head.fw, 0.93 * head.bm);   // face breadth used for sizing (wide faces are not blown up)
   return head;
 }
 // ----- making the face sit naturally in the poster light -----
 const isSkin = (r, g, b) => { const cr = 0.5 * r - 0.4187 * g - 0.0813 * b + 128, cb = -0.1687 * r - 0.3313 * g + 0.5 * b + 128; return cr > 135 && cr < 178 && cb > 80 && cb < 132 && r > 60; };
-function meanSkin(ctx, x, y, w, h) {
+function meanSkin(ctx, x, y, w, h, minN = 40) {
   x = Math.max(0, Math.round(x)); y = Math.max(0, Math.round(y)); w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
   const d = ctx.getImageData(x, y, w, h).data; let r = 0, g = 0, b = 0, n = 0;
   for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200 && isSkin(d[i], d[i + 1], d[i + 2])) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
-  return n > 40 ? [r / n, g / n, b / n] : null;
+  return n > minN ? [r / n, g / n, b / n] : null;
 }
 // the poster hero's own skin tone, from the neck just under the grey oval (scene light already on it)
 function templateSkin(tpl) {
@@ -303,49 +245,51 @@ function templateSkin(tpl) {
   const c = document.createElement('canvas'); c.width = OUT_W; c.height = OUT_H; const x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(tpl._img, 0, 0, OUT_W, OUT_H);
   const fw = tpl.faceW;
-  tpl._skin = meanSkin(x, tpl.headX - 0.35 * fw, tpl.chinY + 0.02 * fw, 0.7 * fw, 0.35 * fw)
+  // narrow column on the hero's own neck, just under the chin line (never the collar or kurta)
+  tpl._skin = meanSkin(x, tpl.headX - 0.2 * fw, tpl.chinY + 0.06 * fw, 0.4 * fw, 0.26 * fw, 25)
+           || meanSkin(x, tpl.headX - 0.3 * fw, tpl.chinY, 0.6 * fw, 0.5 * fw, 25)
            || meanSkin(x, tpl.headX - 1.6 * fw, tpl.chinY, 3.2 * fw, 2.2 * fw);   // fallback: arms / chest skin
   return tpl._skin;
 }
-// Warm-match ONLY the face skin (forehead below the pagdi line down to the neck). The pagdi / dupatta pixels are never touched.
+// Match ONLY real skin (face + neck, as labelled by the model) to the poster hero's skin. One even gain over all skin,
+// so there is no band on the face. Hair, pagdi and dupatta pixels are never touched.
 function gradedHead(tpl, head) {
   const tgt = templateSkin(tpl); if (!tgt) return head.canvas;
-  if (!head._ctx) { head._ctx = head.canvas.getContext('2d', { willReadFrequently: true }); }
-  const F = head.face;
-  if (head._src === undefined) head._src = meanSkin(head._ctx, F.x - 0.3 * F.w, F.y - 0.15 * F.h, 0.6 * F.w, 0.45 * F.h);
-  const srcM = head._src; if (!srcM) return head.canvas;
-  const k = [0, 1, 2].map(i => Math.max(0.65, Math.min(1.45, tgt[i] / srcM[i])));
-  const S = 0.9;                                     // match the poster hero's skin almost fully
-  const gain = k.map(v => 1 + (v - 1) * S);
-  const w = head.canvas.width, h = head.canvas.height, out = document.createElement('canvas'); out.width = w; out.height = h;
-  const ox = out.getContext('2d'); ox.drawImage(head.canvas, 0, 0);
-  // zone: from just under the pagdi / dupatta edge (upper forehead) down; soft vertical ramp at the top
-  const top = Math.round(F.y - 0.42 * F.h), ramp = 0.16 * F.h;
-  const id = ox.getImageData(0, Math.max(0, top), w, h - Math.max(0, top)), d = id.data;
-  for (let yy = 0; yy < id.height; yy++) {
-    const wy = Math.min(1, yy / ramp);
-    for (let xx = 0; xx < w; xx++) {
-      const i = (yy * w + xx) * 4; if (d[i + 3] < 8) continue;
-      const r = d[i], g = d[i + 1], b = d[i + 2];
-      // whole face (skin, eyes, beard) within the face width; the pagdi above and the dupatta at the sides are outside this zone
-      const dx = Math.abs(xx - F.x) / (0.58 * F.w); if (dx > 1) continue;
-      const wx = Math.min(1, (1 - dx) * 5), wt = wx * wy * (isSkin(r, g, b) ? 1 : 0.7);
-      d[i] = Math.min(255, r * (1 + (gain[0] - 1) * wt)); d[i + 1] = Math.min(255, g * (1 + (gain[1] - 1) * wt)); d[i + 2] = Math.min(255, b * (1 + (gain[2] - 1) * wt));
-    }
+  const w = head.canvas.width, h = head.canvas.height, F = head.face, sk = head.skin;
+  if (!head._px) head._px = head.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h);
+  const s0 = head._px.data;
+  if (head._src === undefined) {
+    let r = 0, g = 0, b = 0, m = 0;
+    for (let y = Math.max(0, Math.round(F.y - 0.35 * F.h)); y < Math.min(h, F.y + 0.25 * F.h); y++)
+      for (let x = Math.max(0, Math.round(F.x - 0.42 * F.w)); x < Math.min(w, F.x + 0.42 * F.w); x++) {
+        const i = y * w + x; if (sk[i] < 0.8 || s0[i * 4 + 3] < 250 || !isSkin(s0[i * 4], s0[i * 4 + 1], s0[i * 4 + 2])) continue;
+        r += s0[i * 4]; g += s0[i * 4 + 1]; b += s0[i * 4 + 2]; m++;
+      }
+    head._src = m > 60 ? [r / m, g / m, b / m] : null;
   }
-  ox.putImageData(id, 0, Math.max(0, top));
+  const srcM = head._src; if (!srcM) return head.canvas;
+  const S = 0.8, gain = [0, 1, 2].map(i => 1 + (Math.max(0.12, Math.min(1.7, tgt[i] / srcM[i])) - 1) * S);
+  const out = document.createElement('canvas'); out.width = w; out.height = h; const ox = out.getContext('2d');
+  const id = new ImageData(new Uint8ClampedArray(s0), w, h), d = id.data;
+  for (let i = 0; i < w * h; i++) {
+    if (sk[i] < 0.02 || !d[i * 4 + 3]) continue;
+    // full strength on skin-coloured pixels; white / grey beard, teeth and eye whites only take a little of the warm light
+    const r0 = d[i * 4], b0 = d[i * 4 + 2], wt = sk[i] * (0.3 + 0.7 * sm01(((r0 - b0) / Math.max(40, r0) - 0.06) / 0.2));
+    d[i * 4] = d[i * 4] * (1 + (gain[0] - 1) * wt); d[i * 4 + 1] = d[i * 4 + 1] * (1 + (gain[1] - 1) * wt); d[i * 4 + 2] = d[i * 4 + 2] * (1 + (gain[2] - 1) * wt);
+  }
+  ox.putImageData(id, 0, 0);
   return out;
 }
 function placeHead(tpl, head) {
   const out = document.createElement('canvas'); out.width = OUT_W; out.height = OUT_H; const o = out.getContext('2d');
+  o.imageSmoothingQuality = 'high';
   o.drawImage(tpl._img, 0, 0, OUT_W, OUT_H);
-  const s = tpl.faceW / head.fw;
-  // soft contact shadow under the chin, painted on the poster body (not on the person)
-  o.save(); o.filter = 'blur(' + Math.round(0.09 * tpl.faceW) + 'px)'; o.fillStyle = 'rgba(30,12,4,0.42)';
-  o.beginPath(); o.ellipse(tpl.headX, tpl.chinY + 0.12 * tpl.faceW, 0.5 * tpl.faceW, 0.2 * tpl.faceW, 0, 0, Math.PI * 2); o.fill(); o.restore();
+  const s = tpl.faceW / head.ref;
+  // soft contact shadow under the chin, painted on the poster hero's neck (not on the person)
+  o.save(); o.filter = 'blur(' + Math.max(4, Math.round(0.08 * tpl.faceW)) + 'px)'; o.fillStyle = 'rgba(45,18,6,0.5)';
+  o.beginPath(); o.ellipse(tpl.headX, tpl.chinY + 0.1 * tpl.faceW, 0.4 * tpl.faceW, 0.17 * tpl.faceW, 0, 0, Math.PI * 2); o.fill(); o.restore();
   const hc = gradedHead(tpl, head);
   o.save(); o.translate(tpl.headX, tpl.chinY); o.rotate(-head.ang);
-  o.shadowColor = 'rgba(30,10,0,0.22)'; o.shadowBlur = 10; o.shadowOffsetY = 3;
   o.drawImage(hc, -head.ax * s, -head.ay * s, head.canvas.width * s, head.canvas.height * s); o.restore();
   if (tpl._front) o.drawImage(tpl._front, 0, 0, OUT_W, OUT_H);
   return out;
@@ -380,7 +324,7 @@ function drawEmblem(o, tpl, name) {
 function drawRosette(o, tpl) {
   if (!logoImg) return;
   // sits on the chest below the beard line (a Sikh farmer's beard can reach well below the chin)
-  const fw = tpl.faceW, R = tpl.rosette ? tpl.rosette.r : Math.max(52, Math.min(72, 0.45 * fw));
+  const fw = tpl.rosW || tpl.faceW, R = tpl.rosette ? tpl.rosette.r : Math.max(52, Math.min(72, 0.45 * fw));
   const cx = tpl.rosette ? tpl.rosette.x : tpl.headX + 0.75 * fw;      // pinned on one side of the chest, like a medal
   const cy = tpl.rosette ? tpl.rosette.y : tpl.chinY + 1.05 * fw + R;
   o.save(); o.shadowColor = 'rgba(30,5,12,0.45)'; o.shadowBlur = 14; o.shadowOffsetY = 5;
@@ -437,7 +381,7 @@ async function buildTemplates() {
 async function startCamera() {
   show('cam');
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false });
     const v = $('#video'); v.srcObject = stream; v.classList.toggle('mirror', facing === 'user'); await v.play();
   } catch (e) { $('#camhint').textContent = 'Camera not available — use Gallery'; }
 }
@@ -460,7 +404,7 @@ async function renderAll(name) {
     if (i === 0) show('done');
     await new Promise(ok => setTimeout(ok, 0));   // let the screen update between pictures
   }
-  $('#progress').textContent = `${RESULTS.length} photos ready`; lockButtons(false); SENT = 0; updateSend();
+  $('#progress').textContent = `${RESULTS.length} photos ready`; $('#caminfo').textContent = HEAD ? `photo ${HEAD.photo} · face ${HEAD.facePx}px` : ''; lockButtons(false); SENT = 0; updateSend();
 }
 async function process(img) {
   if (BUSY) return; BUSY = true;
@@ -468,6 +412,7 @@ async function process(img) {
   try {
     HEAD = await prepareHead(img); $('#name').value = '';
     await renderAll('');
+    if (HEAD.facePx < 150) alertBox('Tip: come closer to the camera for a sharper face.');
     const n = +(localStorage.getItem('mm_count') || 0) + 1; try { localStorage.setItem('mm_count', n); } catch (e) {}
     $('#count').textContent = n;
   } catch (e) {
@@ -484,11 +429,24 @@ async function shareFiles(files) {
 function download(r, k) { const a = document.createElement('a'); a.href = r.url; a.download = fileOf(r, k).name; a.click(); }
 function openView(i) { viewIdx = i; $('#big').src = RESULTS[i].url; show('view'); }
 
-$('#shoot').onclick = () => {
-  const v = $('#video'); if (!v.videoWidth) return;
+// Full-resolution still from the camera sensor when the phone allows it (much sharper than a video frame);
+// otherwise the live video frame. The saved photo is NOT mirrored (only the live preview is).
+async function grabPhoto() {
+  const v = $('#video'), track = stream && stream.getVideoTracks()[0];
+  if (track && window.ImageCapture) {
+    try {
+      const blob = await Promise.race([new ImageCapture(track).takePhoto(), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 3500))]);
+      const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+      if (bmp.width >= v.videoWidth) return bmp;
+    } catch (e) {}
+  }
   const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
-  // the saved photo is NOT mirrored (only the live preview is), so the pagdi appears exactly as it really is
-  c.getContext('2d').drawImage(v, 0, 0); process(c);
+  c.getContext('2d').drawImage(v, 0, 0); return c;
+}
+let SHOOTING = false;
+$('#shoot').onclick = async () => {
+  const v = $('#video'); if (!v.videoWidth || SHOOTING || BUSY) return;
+  SHOOTING = true; try { process(await grabPhoto()); } finally { SHOOTING = false; }
 };
 $('#start').onclick = () => startCamera();
 $('#flip').onclick = () => { stopCamera(); facing = facing === 'user' ? 'environment' : 'user'; try { localStorage.setItem('mm_facing', facing); } catch (e) {} startCamera(); };

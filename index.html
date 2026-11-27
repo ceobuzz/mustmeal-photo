@@ -91,7 +91,7 @@ header small{text-align:right}#offline{font-size:13px;opacity:.75}#offline.ok{co
 <section id="busy" class="screen"><div class="spin"></div><div id="busytext">Loading…</div></section>
 
 <section id="done" class="screen">
-  <div class="top"><span id="progress"></span><button id="newp" class="btn sm">New person</button></div>
+  <div class="top"><span id="progress"></span><div id="caminfo" style="font-size:11px;opacity:.55;text-align:center;margin-top:2px"></div><button id="newp" class="btn sm">New person</button></div>
   <div class="row nm"><input id="name" placeholder="Name, village (optional)" maxlength="40" autocomplete="off"><button id="addname" class="btn">Add</button></div>
   <div id="results"></div>
   <div class="row act"><button id="sendall" class="btn hot">Send all (WhatsApp / Gmail)</button><button id="saveall" class="btn">Save all</button><button id="again" class="btn">Retake</button></div>
@@ -105,6 +105,5 @@ header small{text-align:right}#offline{font-size:13px;opacity:.75}#offline.ok{co
 <div id="msg"></div>
 
 <script src="lib/face_detection/face_detection.js"></script>
-<script src="lib/selfie_segmentation/selfie_segmentation.js"></script>
 <script src="app.js"></script>
 </body></html>
