@@ -10,6 +10,7 @@
   "chinY": 708,
   "faceW": 143,
   "rosW": 161,
+  "gender": "m",
   "gamcha": {
    "x": 662,
    "y": 701,
@@ -28,6 +29,7 @@
   "chinY": 675,
   "faceW": 165,
   "rosW": 167,
+  "gender": "m",
   "gamcha": {
    "x": 611,
    "y": 667,
@@ -46,6 +48,7 @@
   "chinY": 510,
   "faceW": 108,
   "rosW": 128,
+  "gender": "m",
   "gamcha": {
    "x": 582,
    "y": 505,
@@ -64,6 +67,7 @@
   "chinY": 579,
   "faceW": 155,
   "rosW": 156,
+  "gender": "m",
   "baked": true
  },
  {
@@ -77,6 +81,7 @@
   "chinY": 547,
   "faceW": 123,
   "rosW": 162,
+  "gender": "m",
   "gamcha": {
    "x": 582,
    "y": 541,
@@ -95,6 +100,7 @@
   "chinY": 574,
   "faceW": 104,
   "rosW": 156,
+  "gender": "m",
   "gamcha": {
    "x": 598,
    "y": 569,
@@ -113,6 +119,7 @@
   "chinY": 622,
   "faceW": 155,
   "rosW": 155,
+  "gender": "m",
   "gamcha": {
    "x": 380,
    "y": 614,
@@ -131,6 +138,7 @@
   "chinY": 608,
   "faceW": 163,
   "rosW": 171,
+  "gender": "m",
   "baked": true
  },
  {
@@ -144,6 +152,7 @@
   "chinY": 645,
   "faceW": 98,
   "rosW": 157,
+  "gender": "m",
   "gamcha": {
    "x": 593,
    "y": 640,
@@ -162,6 +171,7 @@
   "chinY": 659,
   "faceW": 148,
   "rosW": 166,
+  "gender": "f",
   "baked": true
  },
  {
@@ -175,6 +185,7 @@
   "chinY": 655,
   "faceW": 158,
   "rosW": 162,
+  "gender": "f",
   "baked": true
  },
  {
@@ -188,6 +199,7 @@
   "chinY": 645,
   "faceW": 121,
   "rosW": 147,
+  "gender": "m",
   "gamcha": {
    "x": 652,
    "y": 639,

@@ -441,14 +441,25 @@ function stopCamera() { if (stream) stream.getTracks().forEach(t => t.stop()); s
 const toBlob = c => new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92));
 // make every template, showing each one as soon as it is ready
 let RUN = 0, BUSY = false;
-function lockButtons(on) { for (const id of ['#addname', '#sendall', '#saveall', '#again', '#newp']) $(id).disabled = on; }
+function lockButtons(on) { for (const id of ['#addname', '#sendall', '#saveall', '#again', '#newp']) $(id).disabled = on; document.querySelectorAll('.gsel .g').forEach(b => b.disabled = on); }
+// Man / Woman: a person only ever gets posters with a body of their own gender
+let GENDER = (() => { try { return localStorage.getItem('mm_gender') || 'm'; } catch (e) { return 'm'; } })();
+const myTemplates = () => TEMPLATES.filter(t => (t.gender || 'm') === GENDER);
+function paintGender() { document.querySelectorAll('.gsel .g').forEach(b => b.classList.toggle('on', b.dataset.g === GENDER)); if (TEMPLATES.length) $('#tcount').textContent = myTemplates().length; }
+document.querySelectorAll('.gsel .g').forEach(b => b.onclick = () => {
+  if (b.dataset.g === GENDER) return;
+  GENDER = b.dataset.g; try { localStorage.setItem('mm_gender', GENDER); } catch (e) {} paintGender();
+  if (SCREEN === 'done' && HEAD) renderAll($('#name').value.trim());   // remake the pictures for the chosen gender
+});
+paintGender();
 async function renderAll(name) {
   const run = ++RUN; lockButtons(true);
   RESULTS.forEach(r => URL.revokeObjectURL(r.url)); RESULTS = [];
   const g = $('#results'); g.innerHTML = '';
-  for (let i = 0; i < TEMPLATES.length; i++) {
-    $('#progress').textContent = `Making ${i + 1} of ${TEMPLATES.length}…`;
-    const t = TEMPLATES[i], blob = await toBlob(finish(placeHead(t, HEAD), t, name));
+  const list = myTemplates();
+  for (let i = 0; i < list.length; i++) {
+    $('#progress').textContent = `Making ${i + 1} of ${list.length}…`;
+    const t = list[i], blob = await toBlob(finish(placeHead(t, HEAD), t, name));
     if (run !== RUN) return;   // a newer run (name added / new person) took over
     const r = { blob, url: URL.createObjectURL(blob), id: t.id }; RESULTS.push(r);
     const b = document.createElement('button'); b.className = 'res'; b.innerHTML = `<img src="${r.url}" alt="">`;
@@ -544,7 +555,7 @@ $('#vnext').onclick = () => openView((viewIdx + 1) % RESULTS.length);
   try { await initModels(); await buildTemplates(); }
   catch (e) { $('#busytext').innerHTML = 'Could not load the app.<br>Connect to the internet once and reopen.'; $('.spin').style.display = 'none'; return; }
   $('#count').textContent = localStorage.getItem('mm_count') || 0;
-  $('#tcount').textContent = TEMPLATES.length;
+  paintGender();
   show('home');
   keepAwake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) keepAwake(); });
   if ('serviceWorker' in navigator) {

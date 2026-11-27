@@ -36,6 +36,11 @@ label.btn input{display:none}
 #done{align-items:center;padding:16px;gap:14px;align-content:start}
 #result{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:10px}
 #done .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.gwrap{display:flex;justify-content:center;padding:6px 12px}
+.gwrap.cam{position:absolute;left:0;right:0;bottom:118px;z-index:3}
+.gsel{display:flex;border:2px solid #E2A81C;border-radius:40px;overflow:hidden;background:#450C1C}
+.gsel .g{font:700 18px 'AnekL',sans-serif;padding:10px 26px;border:0;background:transparent;color:#FBF5E6;min-width:110px}
+.gsel .g.on{background:#E2A81C;color:#450C1C}
 #name{flex:1;min-width:0;font:600 18px 'AnekL','AnekG',sans-serif;padding:12px 14px;border-radius:12px;border:2px solid #E2A81C;background:#FBF5E6;color:#450C1C}
 #done .row.nm{width:100%;max-width:560px;flex-wrap:nowrap}
 .hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
@@ -80,6 +85,7 @@ header small{text-align:right}#offline{font-size:13px;opacity:.75}#offline.ok{co
     </g>
   </svg>
   <div id="camhint">Face inside the outline · look at the camera</div>
+  <div class="gwrap cam"><div class="gsel" role="radiogroup" aria-label="Man or woman"><button class="g" data-g="m">Man</button><button class="g" data-g="f">Woman</button></div></div>
   <div class="bar">
     <button id="back" class="btn">Back</button>
     <button id="shoot" aria-label="Take photo"></button>
@@ -92,6 +98,7 @@ header small{text-align:right}#offline{font-size:13px;opacity:.75}#offline.ok{co
 
 <section id="done" class="screen">
   <div class="top"><span id="progress"></span><div id="caminfo" style="font-size:11px;opacity:.55;text-align:center;margin-top:2px"></div><button id="newp" class="btn sm">New person</button></div>
+  <div class="gwrap done"><div class="gsel" role="radiogroup" aria-label="Man or woman"><button class="g" data-g="m">Man</button><button class="g" data-g="f">Woman</button></div></div>
   <div class="row nm"><input id="name" placeholder="Name, village (optional)" maxlength="40" autocomplete="off"><button id="addname" class="btn">Add</button></div>
   <div id="results"></div>
   <div class="row act"><button id="sendall" class="btn hot">Send all (WhatsApp / Gmail)</button><button id="saveall" class="btn">Save all</button><button id="again" class="btn">Retake</button></div>
