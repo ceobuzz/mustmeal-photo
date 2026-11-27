@@ -3,9 +3,9 @@
 const $ = s => document.querySelector(s);
 const OUT_W = 1200, OUT_H = 1800;            // 2:3 = 4x6 inch print at 300 dpi
 const TOP_ZONE = 0.22 * OUT_H, BAND_H = Math.round(0.12 * OUT_H);
-const OFFLINE_FILES = 52;
+const OFFLINE_FILES = 54;
 const BURG = '#6D162E', MUST = '#E2A81C', CREAM = '#FBF5E6', DEEP = '#450C1C', HELPLINE = '1800 103 3211';
-let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, seg = null, logoImg = null, lastBlob = null;
+let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, seg = null, GAMCHA = null, logoImg = null, lastBlob = null;
 
 let SCREEN = 'busy';
 function show(id) {
@@ -155,11 +155,12 @@ function cutHead(src, parts, f) {
   // keep only what is joined to the face
   const fi = Math.round(fy) * n + Math.round(fx);
   const blob = flood(i => C[i] && Math.abs((i % n) - fx) < 4 && Math.abs(((i / n) | 0) - fy) < 4, i => C[i] > 0);
-  const A = new Float32Array(n * n), S = new Float32Array(n * n);
+  const A = new Float32Array(n * n), S = new Float32Array(n * n), NK = new Float32Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const i = y * n + x; if (!C[i] || !blob[i]) continue;
     let a = sm01((1 - P[0][i] - 0.2) / 0.5);
     const t = (y - chin) / fh, ad = Math.abs(x - fx) / fw;
+    if (C[i] === 3) NK[i] = 1;
     if (C[i] === 3) a *= (1 - sm01((t - 0.02) / 0.36)) * (1 - sm01((ad - 0.26) / 0.18));   // a short piece of own neck, fading down and sideways into the poster hero's neck
     else if (C[i] === 2 && y >= yc) a *= 1 - sm01((t - 0.05) / 0.5);   // dupatta sides fade out below the jaw
     else if (y >= yc) { a *= 1 - sm01((t - 0.5) / 0.35); if (cls[i] === 1 && ad >= 0.62) a *= 1 - sm01((y - yc) / (0.3 * fh)); }
@@ -179,7 +180,7 @@ function cutHead(src, parts, f) {
     const md = mx.getImageData(0, 0, w, h).data, o = new Float32Array(w * h);
     for (let i = 0; i < w * h; i++) o[i] = md[i * 4] / 255; return o;
   };
-  const a0 = up(A), skin = up(S), I = new Float32Array(w * h);
+  const a0 = up(A), skin = up(S), neck = up(NK), I = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) I[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
   const fwc = f.w * q, gr = Math.max(3, Math.round(0.035 * fwc));
   const g = guidedAlpha(a0, I, w, h, gr, 0.0015);
@@ -202,7 +203,7 @@ function cutHead(src, parts, f) {
   }
   x.putImageData(id, 0, 0);
   const bm = faceBreadth(cls, n, fx, fy, fw, fh) / k;                   // true face breadth in photo px
-  return { canvas: c, skin, ax: (f.cx - L) * q, ay: (f.cy + f.h / 2 - T) * q, fw: f.w * q, bm: bm * q, face: { x: (f.cx - L) * q, y: (f.cy - T) * q, w: f.w * q, h: f.h * q } };
+  return { canvas: c, skin, neck, ax: (f.cx - L) * q, ay: (f.cy + f.h / 2 - T) * q, fw: f.w * q, bm: bm * q, face: { x: (f.cx - L) * q, y: (f.cy - T) * q, w: f.w * q, h: f.h * q } };
 }
 // width of the face-skin area between the eye line and the nose (cheekbone breadth), in mask px
 function faceBreadth(cls, n, fx, fy, fw, fh) {
@@ -253,8 +254,8 @@ function templateSkin(tpl) {
 }
 // Match ONLY real skin (face + neck, as labelled by the model) to the poster hero's skin. One even gain over all skin,
 // so there is no band on the face. Hair, pagdi and dupatta pixels are never touched.
-function gradedHead(tpl, head) {
-  const tgt = templateSkin(tpl); if (!tgt) return head.canvas;
+function gradedHead(tpl, head, noNeck) {
+  const tgt = templateSkin(tpl); if (!tgt) return noNeck ? headNoNeck(head) : head.canvas;
   const w = head.canvas.width, h = head.canvas.height, F = head.face, sk = head.skin;
   if (!head._px) head._px = head.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h);
   const s0 = head._px.data;
@@ -267,7 +268,7 @@ function gradedHead(tpl, head) {
       }
     head._src = m > 60 ? [r / m, g / m, b / m] : null;
   }
-  const srcM = head._src; if (!srcM) return head.canvas;
+  const srcM = head._src; if (!srcM) return noNeck ? headNoNeck(head) : head.canvas;
   const S = 0.8, gain = [0, 1, 2].map(i => 1 + (Math.max(0.12, Math.min(1.7, tgt[i] / srcM[i])) - 1) * S);
   const out = document.createElement('canvas'); out.width = w; out.height = h; const ox = out.getContext('2d');
   const id = new ImageData(new Uint8ClampedArray(s0), w, h), d = id.data;
@@ -277,18 +278,36 @@ function gradedHead(tpl, head) {
     const r0 = d[i * 4], b0 = d[i * 4 + 2], wt = sk[i] * (0.3 + 0.7 * sm01(((r0 - b0) / Math.max(40, r0) - 0.06) / 0.2));
     d[i * 4] = d[i * 4] * (1 + (gain[0] - 1) * wt); d[i * 4 + 1] = d[i * 4 + 1] * (1 + (gain[1] - 1) * wt); d[i * 4 + 2] = d[i * 4 + 2] * (1 + (gain[2] - 1) * wt);
   }
+  if (noNeck) { const nk = head.neck; for (let i = 0; i < w * h; i++) if (nk[i] > 0.01) d[i * 4 + 3] *= 1 - nk[i]; }
   ox.putImageData(id, 0, 0);
   return out;
+}
+// the head without the person's own neck: used when a gamcha covers the neck
+function headNoNeck(head) {
+  if (head._nn) return head._nn;
+  const w = head.canvas.width, h = head.canvas.height, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d');
+  x.drawImage(head.canvas, 0, 0); const id = x.getImageData(0, 0, w, h), nk = head.neck;
+  for (let i = 0; i < w * h; i++) if (nk[i] > 0.01) id.data[i * 4 + 3] *= 1 - nk[i];
+  x.putImageData(id, 0, 0); return head._nn = c;
+}
+// Burgundy gamcha round the hero's neck: hides the join between the real face and the painted body.
+// It is a ready-made picture (never redrawn), only moved and scaled to each poster's neck.
+function drawGamcha(o, tpl) {
+  const g = tpl.gamcha, m = GAMCHA.meta, s = g.w / m.bandW;
+  o.save(); o.filter = 'brightness(1.08)'; o.shadowColor = 'rgba(35,10,4,0.45)'; o.shadowBlur = Math.max(4, 0.06 * g.w); o.shadowOffsetY = Math.max(2, 0.03 * g.w);
+  o.drawImage(GAMCHA.img, g.x - m.bandCx * s, g.y - m.bandTop * s, GAMCHA.img.width * s, GAMCHA.img.height * s); o.restore();
 }
 function placeHead(tpl, head) {
   const out = document.createElement('canvas'); out.width = OUT_W; out.height = OUT_H; const o = out.getContext('2d');
   o.imageSmoothingQuality = 'high';
   o.drawImage(tpl._img, 0, 0, OUT_W, OUT_H);
   const s = tpl.faceW / head.ref;
-  // soft contact shadow under the chin, painted on the poster hero's neck (not on the person)
+  const gam = !!(tpl.gamcha && GAMCHA);
+  if (gam) drawGamcha(o, tpl);
+  // soft contact shadow under the chin, painted on the poster hero's neck / gamcha (not on the person)
   o.save(); o.filter = 'blur(' + Math.max(4, Math.round(0.08 * tpl.faceW)) + 'px)'; o.fillStyle = 'rgba(45,18,6,0.5)';
   o.beginPath(); o.ellipse(tpl.headX, tpl.chinY + 0.1 * tpl.faceW, 0.4 * tpl.faceW, 0.17 * tpl.faceW, 0, 0, Math.PI * 2); o.fill(); o.restore();
-  const hc = gradedHead(tpl, head);
+  const hc = gradedHead(tpl, head, gam);
   o.save(); o.translate(tpl.headX, tpl.chinY); o.rotate(-head.ang);
   o.drawImage(hc, -head.ax * s, -head.ay * s, head.canvas.width * s, head.canvas.height * s); o.restore();
   if (tpl._front) o.drawImage(tpl._front, 0, 0, OUT_W, OUT_H);
@@ -377,6 +396,7 @@ let HEAD = null, RESULTS = [], viewIdx = -1;
 async function buildTemplates() {
   TEMPLATES = await (await fetch('templates/templates.json')).json();
   for (const t of TEMPLATES) { t._img = await loadImg(t.img); if (t.front) t._front = await loadImg(t.front); }
+  try { const meta = await (await fetch('templates/gamcha.json')).json(); GAMCHA = { meta, img: await loadImg(meta.img) }; } catch (e) { GAMCHA = null; }
 }
 async function startCamera() {
   show('cam');
@@ -412,7 +432,7 @@ async function process(img) {
   try {
     HEAD = await prepareHead(img); $('#name').value = '';
     await renderAll('');
-    if (HEAD.facePx < 150) alertBox('Tip: come closer to the camera for a sharper face.');
+    if (HEAD.facePx < 120) alertBox('Tip: come closer to the camera for a sharper face.');
     const n = +(localStorage.getItem('mm_count') || 0) + 1; try { localStorage.setItem('mm_count', n); } catch (e) {}
     $('#count').textContent = n;
   } catch (e) {

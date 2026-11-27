@@ -10,6 +10,11 @@
   "chinY": 708,
   "faceW": 143,
   "rosW": 161,
+  "gamcha": {
+   "x": 662,
+   "y": 679,
+   "w": 150
+  },
   "baked": true
  },
  {
@@ -23,6 +28,11 @@
   "chinY": 675,
   "faceW": 165,
   "rosW": 167,
+  "gamcha": {
+   "x": 611,
+   "y": 642,
+   "w": 215
+  },
   "baked": true
  },
  {
@@ -36,6 +46,11 @@
   "chinY": 510,
   "faceW": 108,
   "rosW": 128,
+  "gamcha": {
+   "x": 582,
+   "y": 488,
+   "w": 114
+  },
   "baked": true
  },
  {
@@ -62,6 +77,11 @@
   "chinY": 547,
   "faceW": 123,
   "rosW": 162,
+  "gamcha": {
+   "x": 582,
+   "y": 522,
+   "w": 135
+  },
   "baked": true
  },
  {
@@ -75,6 +95,11 @@
   "chinY": 574,
   "faceW": 104,
   "rosW": 156,
+  "gamcha": {
+   "x": 598,
+   "y": 553,
+   "w": 110
+  },
   "baked": true
  },
  {
@@ -88,6 +113,11 @@
   "chinY": 622,
   "faceW": 155,
   "rosW": 155,
+  "gamcha": {
+   "x": 380,
+   "y": 591,
+   "w": 172
+  },
   "baked": true
  },
  {
@@ -114,6 +144,11 @@
   "chinY": 645,
   "faceW": 98,
   "rosW": 157,
+  "gamcha": {
+   "x": 593,
+   "y": 625,
+   "w": 104
+  },
   "baked": true
  },
  {
@@ -153,6 +188,11 @@
   "chinY": 645,
   "faceW": 121,
   "rosW": 147,
+  "gamcha": {
+   "x": 652,
+   "y": 621,
+   "w": 126
+  },
   "baked": true
  }
 ]
