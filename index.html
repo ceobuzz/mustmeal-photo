@@ -7,75 +7,113 @@
 @font-face{font-family:'AnekG';src:url(fonts/AnekGurmukhi-ExtraBold.ttf)}
 @font-face{font-family:'AnekL';src:url(fonts/AnekLatin-ExtraBold.ttf);font-weight:800}
 @font-face{font-family:'AnekL';src:url(fonts/AnekLatin-SemiBold.ttf);font-weight:600}
-*{box-sizing:border-box;margin:0}
-html,body{height:100%;background:#450C1C;color:#FBF5E6;font-family:'AnekL','AnekG',system-ui,sans-serif}
+:root{--b:#6D162E;--d:#450C1C;--m:#E2A81C;--c:#FBF5E6;--safe:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--d);color:var(--c);font-family:'AnekL','AnekG',system-ui,sans-serif;font-weight:600;overflow:hidden}
 .screen{display:none;position:fixed;inset:0;flex-direction:column}
-.screen.on{display:flex}
-header{padding:18px 20px 10px;display:flex;align-items:center;justify-content:space-between}
-header img{height:44px}
-header small{opacity:.8}
-#grid{flex:1;overflow:auto;padding:10px 16px 24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;align-content:start}
-.tile{background:#6D162E;border:0;border-radius:14px;padding:8px;color:#FBF5E6;font-size:15px;text-align:center}
-.tile img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px}
-.tile b{display:block;font-family:'AnekG';font-size:19px;color:#E2A81C}
-.tile:active{background:#E2A81C;color:#450C1C}
+.screen.on{display:flex;animation:fade .25s ease}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+button{font-family:inherit;cursor:pointer}
+/* warm burgundy backdrop with a soft gold glow */
+.bg{background:radial-gradient(120% 70% at 50% 0%,#8a2340 0%,var(--b) 35%,var(--d) 80%)}
+/* buttons */
+.btn{background:rgba(69,12,28,.65);color:var(--c);border:2px solid var(--m);border-radius:40px;padding:13px 20px;font-size:17px;font-weight:600;transition:transform .08s}
+.btn:active{transform:scale(.96);background:var(--m);color:var(--d)}
+.btn.hot{background:linear-gradient(180deg,#f0bd3a,var(--m));color:var(--d);font-weight:800;border-color:#f0bd3a;box-shadow:0 6px 18px rgba(226,168,28,.35)}
+.btn.sm{padding:8px 14px;font-size:15px}
+.btn:disabled{opacity:.4}
+label.btn input{display:none}
+/* HOME */
+header{padding:16px 18px 6px;display:flex;align-items:center;justify-content:space-between}
+header img{height:40px}
+header small{text-align:right;font-size:13px;line-height:1.35;opacity:.9}
+#offline{font-size:12px;opacity:.75}#offline.ok{color:var(--m);opacity:1}
+.show{position:relative;height:38vh;min-height:230px;margin:6px 0 4px;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.strip{display:flex;gap:14px;height:100%;padding:10px 0;width:max-content;animation:roll 38s linear infinite}
+.strip img{height:100%;aspect-ratio:2/3;border-radius:12px;box-shadow:0 10px 24px rgba(0,0,0,.45);border:2px solid rgba(226,168,28,.55)}
+.strip img:nth-child(odd){transform:translateY(8px) rotate(-1.5deg)}.strip img:nth-child(even){transform:translateY(-4px) rotate(1.5deg)}
+@keyframes roll{to{transform:translateX(-50%)}}
+.hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:12px;padding:6px 20px calc(16px + var(--safe));text-align:center}
+.hero .pa{font-family:'AnekG';font-size:27px;color:var(--m);line-height:1.15;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+.hero .en{font-size:16px;opacity:.9;margin-top:-6px}
+.steps{display:flex;gap:6px;justify-content:center;font-size:13px;opacity:.95}
+.steps span{background:rgba(251,245,230,.08);border:1px solid rgba(226,168,28,.35);border-radius:20px;padding:5px 10px}
+.steps b{color:var(--m)}
+.big{background:linear-gradient(180deg,#f2c045,var(--m));color:var(--d);border:0;border-radius:60px;padding:20px 30px;font:800 25px 'AnekL',sans-serif;width:100%;max-width:340px;display:flex;align-items:center;justify-content:center;gap:12px;box-shadow:0 10px 28px rgba(226,168,28,.35),inset 0 -3px 0 rgba(0,0,0,.12);animation:pulse 2.4s ease-in-out infinite}
+.big:active{transform:scale(.97)}
+.big svg{width:30px;height:30px}
+@keyframes pulse{50%{box-shadow:0 10px 38px rgba(226,168,28,.6),inset 0 -3px 0 rgba(0,0,0,.12)}}
+.link{background:none;border:0;color:var(--c);font-size:16px;text-decoration:underline;text-underline-offset:4px;opacity:.85;padding:6px}
+.link input{display:none}
+.tips{font-size:12.5px;opacity:.7;line-height:1.5}
+/* gender switch */
+.gsel{display:flex;border:2px solid var(--m);border-radius:40px;overflow:hidden;background:rgba(69,12,28,.75);backdrop-filter:blur(6px)}
+.gsel .g{font:800 17px 'AnekL',sans-serif;padding:10px 0;border:0;background:transparent;color:var(--c);min-width:128px;display:flex;flex-direction:column;align-items:center;line-height:1.1;transition:background .15s}
+.gsel .g small{font:400 13px 'AnekG';opacity:.85}
+.gsel .g.on{background:var(--m);color:var(--d)}
+.gwrap{display:flex;justify-content:center}
+/* CAMERA */
 #cam{background:#000}
 #video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #video.mirror{transform:scaleX(-1)}
 #guide{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#camhint{position:absolute;top:16px;left:0;right:0;text-align:center;font-size:17px;text-shadow:0 1px 4px #000}
-.bar{position:absolute;left:0;right:0;bottom:0;padding:18px 16px 28px;display:flex;justify-content:space-around;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.6))}
-.btn{background:#6D162E;color:#FBF5E6;border:2px solid #E2A81C;border-radius:40px;padding:14px 20px;font-size:17px}
-.btn:active{background:#E2A81C;color:#450C1C}
-#shoot{width:84px;height:84px;border-radius:50%;background:#E2A81C;border:6px solid #FBF5E6}
-#shoot:active{background:#FBF5E6}
-label.btn input{display:none}
-#busy{align-items:center;justify-content:center;gap:18px;font-size:20px}
-.spin{width:56px;height:56px;border:6px solid #6D162E;border-top-color:#E2A81C;border-radius:50%;animation:s 1s linear infinite}
+.camtop{position:absolute;top:0;left:0;right:0;padding:66px 14px 30px;display:flex;flex-direction:column;align-items:center;gap:10px;background:linear-gradient(rgba(0,0,0,.55),transparent);z-index:3}
+#camhint{font-size:15px;text-shadow:0 1px 4px #000;order:2}
+#back{position:absolute;top:12px;left:12px;width:44px;height:44px;border-radius:50%;padding:0;font-size:22px;z-index:4}
+.bar{position:absolute;left:0;right:0;bottom:0;padding:22px 24px calc(30px + var(--safe));display:flex;justify-content:space-between;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.65));z-index:3}
+.round{width:58px;height:58px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;font-size:12px;flex-direction:column;gap:2px}
+.round svg{width:24px;height:24px}
+#shoot{width:86px;height:86px;border-radius:50%;background:var(--m);border:6px solid var(--c);box-shadow:0 0 0 4px rgba(226,168,28,.5)}
+#shoot:active{transform:scale(.93);background:var(--c)}
+/* BUSY */
+#busy{align-items:center;justify-content:center;gap:18px;font-size:20px;text-align:center;padding:20px}
+.spin{width:64px;height:64px;border:6px solid rgba(226,168,28,.2);border-top-color:var(--m);border-radius:50%;animation:s 1s linear infinite}
 @keyframes s{to{transform:rotate(360deg)}}
-#done{align-items:center;padding:16px;gap:14px;align-content:start}
-#result{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:10px}
-#done .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-.gwrap{display:flex;justify-content:center;padding:6px 12px}
-.gwrap.cam{position:absolute;left:0;right:0;bottom:118px;z-index:3}
-.gsel{display:flex;border:2px solid #E2A81C;border-radius:40px;overflow:hidden;background:#450C1C}
-.gsel .g{font:700 18px 'AnekL',sans-serif;padding:10px 26px;border:0;background:transparent;color:#FBF5E6;min-width:110px}
-.gsel .g.on{background:#E2A81C;color:#450C1C}
-#name{flex:1;min-width:0;font:600 18px 'AnekL','AnekG',sans-serif;padding:12px 14px;border-radius:12px;border:2px solid #E2A81C;background:#FBF5E6;color:#450C1C}
-#done .row.nm{width:100%;max-width:560px;flex-wrap:nowrap}
-.hero{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
-.hero .pa{font-family:'AnekG';font-size:26px;color:#E2A81C;font-weight:800}
-.hero p{font-size:18px}
-.big{background:#E2A81C;color:#450C1C;border:0;border-radius:60px;padding:26px 48px;font:800 26px 'AnekL',sans-serif;margin-top:10px}
-.big:active{background:#FBF5E6}
-.hero ul{list-style:none;padding:0;margin-top:14px;font-size:15px;opacity:.9;line-height:1.7}
-#done{padding:14px;gap:10px}
-#done .top{display:flex;justify-content:space-between;align-items:center;width:100%;font-size:16px}
-.btn.sm{padding:8px 14px;font-size:15px}
-.btn.hot{background:#E2A81C;color:#450C1C;font-weight:800}
-#results{flex:1 1 0;min-height:0;overflow-y:auto;width:100%;display:flex;flex-wrap:wrap;gap:10px;align-content:flex-start}
-.res{display:block;flex:none;width:calc(50% - 5px);aspect-ratio:2/3;border:0;padding:0;background:#6D162E;border-radius:10px;overflow:hidden}
+/* RESULTS */
+#done{padding:0;gap:0}
+#done .top{display:flex;justify-content:space-between;align-items:center;width:100%;padding:14px 16px 8px}
+#progress{font-size:20px;font-weight:800;color:var(--m)}
+#caminfo{font-size:10px;opacity:.45}
+.panel{display:flex;flex-direction:column;gap:10px;padding:0 16px 10px;width:100%}
+#done .row.nm{display:flex;gap:8px;width:100%}
+#name{flex:1;min-width:0;font:600 17px 'AnekL','AnekG',sans-serif;padding:12px 16px;border-radius:30px;border:2px solid rgba(226,168,28,.7);background:var(--c);color:var(--d)}
+#name::placeholder{color:#8c6b62}
+.pbar{height:4px;border-radius:4px;background:rgba(251,245,230,.12);overflow:hidden;margin:0 16px}
+.pbar i{display:block;height:100%;width:0;background:var(--m);transition:width .2s}
+#results{flex:1 1 0;min-height:0;overflow-y:auto;width:100%;display:flex;flex-wrap:wrap;gap:12px;padding:12px 16px 20px;align-content:flex-start;justify-content:center}
+.res{display:block;flex:none;width:calc(50% - 6px);aspect-ratio:2/3;border:0;padding:0;background:var(--b);border-radius:12px;overflow:hidden;box-shadow:0 6px 16px rgba(0,0,0,.35);animation:pop .3s ease both}
+.res:first-child{width:74%;margin:0 13%}
 .res img{width:100%;height:100%;display:block;object-fit:cover}
-.row.act{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;width:100%}
-#view{background:#450C1C;padding:12px;gap:10px;align-items:center}
-#view .btn{padding:12px 16px}
-#big{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:8px}
-#msg{position:fixed;left:16px;right:16px;bottom:130px;background:#FBF5E6;color:#450C1C;padding:14px;border-radius:12px;font-size:17px;text-align:center;display:none;z-index:9}
-#msg.on{display:block}
-header small{text-align:right}#offline{font-size:13px;opacity:.75}#offline.ok{color:#E2A81C;opacity:1}
-.btn:disabled{opacity:.45}
+@keyframes pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+.dock{width:100%;padding:12px 16px calc(14px + var(--safe));background:linear-gradient(transparent,var(--d) 30%);display:flex;flex-direction:column;gap:10px}
+.dock .hot{width:100%;font-size:19px;padding:16px;display:flex;align-items:center;justify-content:center;gap:10px}
+.dock .hot svg{width:24px;height:24px;flex:none}
+.dock .two{display:flex;gap:10px}.dock .two .btn{flex:1}
+/* VIEW */
+#view{background:#1f050c;padding:12px 12px calc(14px + var(--safe));gap:12px;align-items:center}
+#big{flex:1;min-height:0;max-width:100%;object-fit:contain;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.5);touch-action:pan-y}
+#vcount{font-size:14px;opacity:.7}
+#view .row{display:flex;gap:10px;justify-content:center;width:100%;align-items:center}
+#view .hot{flex:1;max-width:260px}
+#view .round{font-size:30px;line-height:1}
+#msg{position:fixed;left:16px;right:16px;bottom:150px;background:var(--c);color:var(--d);padding:14px;border-radius:14px;font-size:16px;text-align:center;display:none;z-index:9;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+#msg.on{display:block;animation:fade .2s}
 </style></head>
 <body>
-<section id="home" class="screen">
+<section id="home" class="screen bg">
   <header><img src="logo.svg" alt="MUSTMEAL"><small>Photos today: <b id="count">0</b><br><span id="offline">Saving for offline…</span></small></header>
+  <div class="show"><div class="strip"><img src="samples/s1.jpg" alt=""><img src="samples/s2.jpg" alt=""><img src="samples/s3.jpg" alt=""><img src="samples/s4.jpg" alt=""><img src="samples/s5.jpg" alt=""><img src="samples/s6.jpg" alt=""><img src="samples/s7.jpg" alt=""><img src="samples/s8.jpg" alt=""><img src="samples/s1.jpg" alt=""><img src="samples/s2.jpg" alt=""><img src="samples/s3.jpg" alt=""><img src="samples/s4.jpg" alt=""><img src="samples/s5.jpg" alt=""><img src="samples/s6.jpg" alt=""><img src="samples/s7.jpg" alt=""><img src="samples/s8.jpg" alt=""></div></div>
   <div class="hero">
-    <p class="pa">ਇੱਕ ਫੋਟੋ — <span id="tcount">12</span> ਹੀਰੋ ਤਸਵੀਰਾਂ</p>
-    <p>One photo → every hero picture</p>
-    <button id="start" class="big">Take photo</button>
-    <label class="btn">Choose from gallery<input id="gallery2" type="file" accept="image/*"></label>
-    <ul><li>Plain burgundy backdrop behind the person</li><li>One adult, face straight to camera</li><li>Ask permission first</li></ul>
+    <p class="pa">ਇੱਕ ਫੋਟੋ, <span id="tcount">10</span> ਹੀਰੋ ਤਸਵੀਰਾਂ</p>
+    <p class="en">One photo. Your own hero posters.</p>
+    <div class="steps"><span><b>1</b> Photo</span><span><b>2</b> 5 seconds</span><span><b>3</b> On WhatsApp</span></div>
+    <div class="gwrap"><div class="gsel" role="radiogroup" aria-label="Man or woman"><button class="g" data-g="m">Man<small>ਮਰਦ</small></button><button class="g" data-g="f">Woman<small>ਔਰਤ</small></button></div></div>
+    <button id="start" class="big"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Take photo</button>
+    <label class="link">Choose from gallery<input id="gallery2" type="file" accept="image/*"></label>
+    <p class="tips">Plain burgundy backdrop · one adult · face straight to camera · ask permission first</p>
   </div>
 </section>
+
 <section id="cam" class="screen">
   <video id="video" playsinline muted></video>
   <svg id="guide" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice">
@@ -84,30 +122,36 @@ header small{text-align:right}#offline{font-size:13px;opacity:.75}#offline.ok{co
       <path d="M38 63 C38 68 30 70 18 74 C10 77 6 84 5 100 M62 63 C62 68 70 70 82 74 C90 77 94 84 95 100"/>
     </g>
   </svg>
-  <div id="camhint">Face inside the outline · look at the camera</div>
-  <div class="gwrap cam"><div class="gsel" role="radiogroup" aria-label="Man or woman"><button class="g" data-g="m">Man</button><button class="g" data-g="f">Woman</button></div></div>
+  <div class="camtop"><div id="camhint">Face inside the outline · look at the camera</div><div class="gwrap cam"><div class="gsel" role="radiogroup" aria-label="Man or woman"><button class="g" data-g="m">Man<small>ਮਰਦ</small></button><button class="g" data-g="f">Woman<small>ਔਰਤ</small></button></div></div></div>
+  <button id="back" class="btn" aria-label="Back">✕</button>
   <div class="bar">
-    <button id="back" class="btn">Back</button>
+    <label class="btn round" aria-label="Gallery"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg><input id="gallery" type="file" accept="image/*"></label>
     <button id="shoot" aria-label="Take photo"></button>
-    <label class="btn">Gallery<input id="gallery" type="file" accept="image/*"></label>
-    <button id="flip" class="btn">Flip</button>
+    <button id="flip" class="btn round" aria-label="Flip camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></button>
   </div>
 </section>
 
-<section id="busy" class="screen"><div class="spin"></div><div id="busytext">Loading…</div></section>
+<section id="busy" class="screen bg"><div class="spin"></div><div id="busytext">Loading…</div></section>
 
-<section id="done" class="screen">
-  <div class="top"><span id="progress"></span><div id="caminfo" style="font-size:11px;opacity:.55;text-align:center;margin-top:2px"></div><button id="newp" class="btn sm">New person</button></div>
-  <div class="gwrap done"><div class="gsel" role="radiogroup" aria-label="Man or woman"><button class="g" data-g="m">Man</button><button class="g" data-g="f">Woman</button></div></div>
-  <div class="row nm"><input id="name" placeholder="Name, village (optional)" maxlength="40" autocomplete="off"><button id="addname" class="btn">Add</button></div>
+<section id="done" class="screen bg">
+  <div class="top"><div><div id="progress"></div><div id="caminfo"></div></div><button id="newp" class="btn sm">+ New person</button></div>
+  <div class="panel">
+    <div class="gwrap done"><div class="gsel" role="radiogroup" aria-label="Man or woman"><button class="g" data-g="m">Man<small>ਮਰਦ</small></button><button class="g" data-g="f">Woman<small>ਔਰਤ</small></button></div></div>
+    <div class="row nm"><input id="name" placeholder="Name, village (optional)" maxlength="40" autocomplete="off"><button id="addname" class="btn">Add</button></div>
+  </div>
+  <div class="pbar"><i id="pbar"></i></div>
   <div id="results"></div>
-  <div class="row act"><button id="sendall" class="btn hot">Send all (WhatsApp / Gmail)</button><button id="saveall" class="btn">Save all</button><button id="again" class="btn">Retake</button></div>
+  <div class="dock">
+    <button id="sendall" class="btn hot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg><span id="sendtxt">Send all (WhatsApp / Gmail)</span></button>
+    <div class="two"><button id="saveall" class="btn">Save all</button><button id="again" class="btn">Retake</button></div>
+  </div>
 </section>
 
 <section id="view" class="screen">
+  <div class="row"><button id="vback" class="btn sm">‹ All posters</button><span id="vcount" style="flex:1;text-align:right"></span></div>
   <img id="big" alt="">
-  <div class="row act"><button id="vprev" class="btn">‹</button><button id="vshare" class="btn hot">Print / Share</button><button id="vnext" class="btn">›</button></div>
-  <div class="row act"><button id="vsave" class="btn">Save</button><button id="vback" class="btn">Back to all</button></div>
+  <div class="row"><button id="vprev" class="btn round" aria-label="Previous">‹</button><button id="vshare" class="btn hot">Print / Share</button><button id="vnext" class="btn round" aria-label="Next">›</button></div>
+  <div class="row"><button id="vsave" class="btn sm">Save to phone</button></div>
 </section>
 <div id="msg"></div>
 

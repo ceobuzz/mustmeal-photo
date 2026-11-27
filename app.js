@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const OUT_W = 1200, OUT_H = 1800;            // 2:3 = 4x6 inch print at 300 dpi
 const TOP_ZONE = 0.22 * OUT_H, BAND_H = Math.round(0.12 * OUT_H);
-const OFFLINE_FILES = 67;
+const OFFLINE_FILES = 75;
 const BURG = '#6D162E', MUST = '#E2A81C', CREAM = '#FBF5E6', DEEP = '#450C1C', HELPLINE = '1800 103 3211';
 let TEMPLATES = [], current = null, stream = null, facing = (localStorage.getItem('mm_facing') || 'user'), fd = null, fd2 = null, seg = null, GAMCHA = null, logoImg = null, lastBlob = null;
 
@@ -458,7 +458,7 @@ async function renderAll(name) {
   const g = $('#results'); g.innerHTML = '';
   const list = myTemplates();
   for (let i = 0; i < list.length; i++) {
-    $('#progress').textContent = `Making ${i + 1} of ${list.length}…`;
+    $('#progress').textContent = `Making ${i + 1} of ${list.length}…`; $('#pbar').style.width = (100 * i / list.length) + '%';
     const t = list[i], blob = await toBlob(finish(placeHead(t, HEAD), t, name));
     if (run !== RUN) return;   // a newer run (name added / new person) took over
     const r = { blob, url: URL.createObjectURL(blob), id: t.id }; RESULTS.push(r);
@@ -467,7 +467,7 @@ async function renderAll(name) {
     if (i === 0) show('done');
     await new Promise(ok => setTimeout(ok, 0));   // let the screen update between pictures
   }
-  $('#progress').textContent = `${RESULTS.length} photos ready`; $('#caminfo').textContent = HEAD ? `photo ${HEAD.photo} · face ${HEAD.facePx}px` : ''; lockButtons(false); SENT = 0; updateSend();
+  $('#pbar').style.width = '0'; $('#progress').textContent = `${RESULTS.length} hero posters ready`; $('#caminfo').textContent = HEAD ? `photo ${HEAD.photo} · face ${HEAD.facePx}px` : ''; lockButtons(false); SENT = 0; updateSend();
 }
 async function process(img) {
   if (BUSY) return; BUSY = true;
@@ -490,7 +490,12 @@ async function shareFiles(files) {
   return false;
 }
 function download(r, k) { const a = document.createElement('a'); a.href = r.url; a.download = fileOf(r, k).name; a.click(); }
-function openView(i) { viewIdx = i; $('#big').src = RESULTS[i].url; show('view'); }
+function openView(i) { viewIdx = i; $('#big').src = RESULTS[i].url; $('#vcount').textContent = `${i + 1} / ${RESULTS.length}`; show('view'); }
+// swipe left / right on the big picture
+(() => { let x0 = null; const el = $('#big');
+  el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  el.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 50) (dx < 0 ? $('#vnext') : $('#vprev')).click(); }, { passive: true }); })();
 
 // Full-resolution still from the camera sensor when the phone allows it (much sharper than a video frame);
 // otherwise the live video frame. The saved photo is NOT mirrored (only the live preview is).
@@ -520,7 +525,7 @@ $('#addname').onclick = () => { $('#name').blur(); renderAll($('#name').value.tr
 $('#name').onkeydown = e => { if (e.key === 'Enter') $('#addname').onclick(); };
 let SENT = 0, PART = 0;
 function updateSend() {
-  $('#sendall').textContent = PART && SENT < RESULTS.length ? `Send next ${RESULTS.length - SENT} (part 2)` : 'Send all (WhatsApp / Gmail)';
+  $('#sendtxt').textContent = PART && SENT < RESULTS.length ? `Send next ${RESULTS.length - SENT} (part 2)` : 'Send all (WhatsApp / Gmail)';
 }
 async function tryShare(files) {
   if (!(navigator.canShare && navigator.canShare({ files }))) return 'no';
